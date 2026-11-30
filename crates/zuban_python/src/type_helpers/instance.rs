@@ -1113,13 +1113,15 @@ impl LookupDetails<'_> {
     }
 }
 
+type AsSelf<'x> = &'x dyn Fn() -> Type;
+
 #[derive(Copy, Clone)]
 pub(crate) struct InstanceLookupOptions<'x> {
     add_issue: &'x dyn Fn(IssueKind) -> bool,
     kind: LookupKind,
     super_count: usize,
     skip_first_self: bool,
-    as_self_instance: Option<&'x dyn Fn() -> Type>,
+    as_self_instance: Option<AsSelf<'x>>,
     check_dunder_getattr: bool,
     disallow_lazy_bound_method: bool,
     without_object: bool,
@@ -1179,7 +1181,7 @@ impl<'x> InstanceLookupOptions<'x> {
         self
     }
 
-    pub fn with_as_self_instance(mut self, as_self_instance: &'x dyn Fn() -> Type) -> Self {
+    pub fn with_as_self_instance(mut self, as_self_instance: AsSelf<'x>) -> Self {
         self.as_self_instance = Some(as_self_instance);
         self
     }

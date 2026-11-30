@@ -6,7 +6,6 @@ use super::{
     lookup_on_enum_member_instance, lookup_on_typed_dict,
     tuple::{lookup_on_tuple, lookup_tuple_magic_methods},
 };
-use crate::prelude::*;
 use crate::{
     arguments::NoArgs,
     getitem::SliceType,
@@ -16,6 +15,7 @@ use crate::{
     },
     inferred::AttributeKind,
     matcher::calc_callable_type_vars,
+    prelude::*,
     type_::{
         ClassGenerics, DbBytes, ErrorTypes, GotType, Intersection, IteratorContent, LookupKind,
         OnLookupError, OnTypeError, TupleUnpack,
@@ -175,40 +175,35 @@ impl Type {
     }
 
     #[inline]
-    pub(crate) fn run_after_lookup_on_each_union_member(
-        &self,
-        from_inferred: Option<&Inferred>,
-        args: LookupArgs,
+    pub(crate) fn run_after_lookup_on_each_union_member<'a>(
+        &'a self,
+        from_inferred: Option<&'a Inferred>,
+        args: LookupArgs<'_, 'a>,
         result_context: &mut ResultContext,
         callable: &mut dyn FnMut(&Type, LookupDetails),
     ) {
-        let options = || {
-            /* TODO ?
-            if avoid_inferring_return_types {
-                options = options.with_avoid_inferring_return_types();
-            }
-            */
-            let options = InstanceLookupOptions::new(args.add_issue).with_kind(args.kind);
-            if let Some(as_self_instance) = args.as_self_instance {
-                return options.with_as_self_instance(as_self_instance);
-            }
-            options
-        };
         let i_s = args.i_s;
         let name = args.name;
+        let lookup_on_instance_with_alternative_self =
+            |instance: Instance<'a>, as_self_alternative: Option<&dyn Fn() -> Type>| {
+                let mut options = InstanceLookupOptions::new(args.add_issue).with_kind(args.kind);
+                if let Some(as_self_instance) = args.as_self_instance {
+                    options = options.with_as_self_instance(as_self_instance);
+                } else if let Some(as_self) = as_self_alternative {
+                    options = options.with_as_self_instance(as_self);
+                }
+                instance.lookup(i_s, name, options)
+            };
+        let lookup_on_instance =
+            |instance: Instance<'a>| lookup_on_instance_with_alternative_self(instance, None);
         match self {
             Type::Class(c) => {
                 let inst = Instance::new(c.class(i_s.db), from_inferred);
-                let l = inst.lookup(i_s, name, options());
-                callable(self, l)
+                callable(self, lookup_on_instance(inst))
             }
             Type::Any(cause) => callable(self, LookupDetails::any(*cause)),
             Type::None => {
-                let mut result = i_s
-                    .db
-                    .python_state
-                    .none_instance()
-                    .lookup(i_s, name, options());
+                let mut result = lookup_on_instance(i_s.db.python_state.none_instance());
                 if name == "__class__" {
                     // The class of None is Type[None]
                     result
@@ -223,9 +218,9 @@ impl Type {
                     // __class__ is defined as type[Self], which means that binding the self
                     // instance causes problems. We should probably generalize this so that this
                     // does not happen in any generic T -> type[T].
-                    instance.lookup(i_s, name, options())
+                    lookup_on_instance(instance)
                 } else {
-                    instance.lookup(i_s, name, options().with_as_self_instance(&|| self.clone()))
+                    lookup_on_instance_with_alternative_self(instance, Some(&|| self.clone()))
                 };
 
                 callable(self, l)
@@ -252,25 +247,12 @@ impl Type {
                     for type_ in constraints.iter() {
                     }
                     */
-                    // TODO it's kind of stupid that we recreate an instance object here all the time, we
-                    // should just use a precreated object() from somewhere.
-                    callable(
-                        self,
-                        i_s.db
-                            .python_state
-                            .object_class()
-                            .instance()
-                            .lookup(i_s, name, options()),
-                    )
+                    let obj = i_s.db.python_state.object_class().instance();
+                    callable(self, lookup_on_instance(obj))
                 }
                 TypeVarKind::Unrestricted => {
-                    let s = &i_s.db.python_state;
-                    // TODO it's kind of stupid that we recreate an instance object here all the time, we
-                    // should just use a precreated object() from somewhere.
-                    callable(
-                        self,
-                        s.object_class().instance().lookup(i_s, name, options()),
-                    )
+                    let obj = i_s.db.python_state.object_class().instance();
+                    callable(self, lookup_on_instance(obj))
                 }
             },
             Type::Tuple(tup) => callable(self, lookup_on_tuple(tup, i_s, args.add_issue, name)),
@@ -325,13 +307,17 @@ impl Type {
             ),
             Type::FunctionOverload(_) => callable(
                 self,
-                i_s.db
-                    .python_state
-                    .function_class()
-                    .instance()
-                    .lookup(i_s, name, options()),
+                lookup_on_instance(i_s.db.python_state.function_class().instance()),
             ),
-            Type::Callable(c) => callable(self, c.lookup(i_s, self, name, options())),
+            Type::Callable(c) => callable(
+                self,
+                c.lookup(
+                    i_s,
+                    self,
+                    name,
+                    InstanceLookupOptions::new(args.add_issue).with_kind(args.kind),
+                ),
+            ),
             Type::Module(file_index) => {
                 let file = i_s.db.loaded_python_file(*file_index);
                 let mut lookup = file.lookup(i_s.db, args.add_issue, name);
@@ -389,8 +375,10 @@ impl Type {
                     ),
                     from_inferred,
                 );
-                let l = inst.lookup(i_s, name, options().with_as_self_instance(&|| Type::Self_));
-                callable(self, l)
+                callable(
+                    self,
+                    lookup_on_instance_with_alternative_self(inst, Some(&|| Type::Self_)),
+                )
             }
             Type::Super {
                 class,
@@ -500,25 +488,23 @@ impl Type {
                 on_intersection(self, i, args, result_context, callable);
             }
             Type::DataclassTransformObj(_) => callable(self, LookupDetails::none()),
-            Type::LiteralString { .. } => {
-                let l = i_s.db.python_state.str_class().instance().lookup(
-                    i_s,
-                    name,
-                    options().with_as_self_instance(&|| self.clone()),
-                );
-                callable(self, l)
-            }
+            Type::LiteralString { .. } => callable(
+                self,
+                lookup_on_instance_with_alternative_self(
+                    i_s.db.python_state.str_class().instance(),
+                    Some(&|| self.clone()),
+                ),
+            ),
             Type::TypeForm(_) => {
-                let inst = i_s.db.python_state.object_class().instance();
-                callable(self, inst.lookup(i_s, name, options()))
+                let obj = i_s.db.python_state.object_class().instance();
+                callable(self, lookup_on_instance(obj))
             }
             Type::Sentinel(_) => callable(
                 self,
-                i_s.db
-                    .python_state
-                    .sentinel_class(i_s.db)
-                    .instance()
-                    .lookup(i_s, name, options().with_as_self_instance(&|| self.clone())),
+                lookup_on_instance_with_alternative_self(
+                    i_s.db.python_state.sentinel_class(i_s.db).instance(),
+                    Some(&|| self.clone()),
+                ),
             ),
         }
     }
