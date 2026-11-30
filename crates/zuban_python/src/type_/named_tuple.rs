@@ -165,8 +165,13 @@ impl NamedTuple {
         i_s: &InferenceState,
         name: &str,
         from_type: bool,
-        as_self: Option<AsSelf>,
+        maybe_as_self: Option<AsSelf>,
     ) -> LookupDetails<'static> {
+        let as_self = || {
+            maybe_as_self
+                .map(|as_self| as_self())
+                .unwrap_or(Type::Self_)
+        };
         let mut attr_kind = AttributeKind::Attribute;
         let mut replace_method = |method_name| {
             Type::Callable({
@@ -174,7 +179,7 @@ impl NamedTuple {
                 let mut params = vec![];
                 if from_type {
                     params.push(CallableParam::new_anonymous(ParamType::PositionalOnly(
-                        as_self.map(|as_self| as_self()).unwrap_or(Type::Self_),
+                        as_self(),
                     )));
                 }
                 for param in self.params() {
@@ -191,7 +196,7 @@ impl NamedTuple {
                     PointLink::new(FileIndex(0), 0),
                     i_s.db.python_state.empty_type_var_likes.clone(),
                     CallableParams::new_simple(params.into()),
-                    as_self.map(|as_self| as_self()).unwrap_or(Type::Self_),
+                    as_self(),
                 ))
             })
         };
@@ -213,7 +218,7 @@ impl NamedTuple {
                 let mut params = vec![];
                 if from_type {
                     params.push(CallableParam::new_anonymous(ParamType::PositionalOnly(
-                        as_self.map(|as_self| as_self()).unwrap_or(Type::Self_),
+                        as_self(),
                     )));
                 }
                 Arc::new(CallableContent::new_simple(
@@ -232,7 +237,7 @@ impl NamedTuple {
             "_make" => Type::Callable({
                 attr_kind = AttributeKind::Classmethod { is_final: false };
                 let mut params = vec![];
-                if as_self.is_none() {
+                if maybe_as_self.is_none() {
                     params.push(CallableParam::new_anonymous(ParamType::PositionalOnly(
                         i_s.db.python_state.type_of_self.clone(),
                     )));
@@ -254,7 +259,7 @@ impl NamedTuple {
                         PointLink::new(FileIndex(0), 0),
                         i_s.db.python_state.empty_type_var_likes.clone(),
                         CallableParams::new_simple(params.into()),
-                        as_self.map(|as_self| as_self()).unwrap_or(Type::Self_),
+                        as_self(),
                     )
                 })
             }),
