@@ -161,7 +161,7 @@ impl<'db: 'a, 'a> Class<'a> {
                     None,
                     LookupArgs::new(i_s, self.node_ref.file, name)
                         .with_kind(kind)
-                        .with_as_self_instance(&|| {
+                        .with_as_self_instance(&|instance| {
                             let db = i_s.db;
                             if other.for_any_in_union(db, &|t| {
                                 t.inner_generic_class_with_db(db)
@@ -186,7 +186,7 @@ impl<'db: 'a, 'a> Class<'a> {
                                         because of nested protocols");
                                 Type::Any(AnyCause::Internal)
                             } else {
-                                other.clone()
+                                instance.class.as_type(db)
                             }
                         })
                     .with_add_issue(

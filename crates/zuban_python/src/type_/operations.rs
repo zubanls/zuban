@@ -26,7 +26,7 @@ use crate::{
     },
 };
 
-type LookupAsSelf<'a> = &'a dyn Fn() -> Type;
+type LookupAsSelf<'a> = &'a dyn Fn(&Instance) -> Type;
 
 // This could be Copy, but we want to be aware when it's copied, since the content might cause
 // issues otherwise.
@@ -190,7 +190,11 @@ impl Type {
             |instance: Instance<'a>, as_self_alternative: Option<AsSelf>| {
                 let mut options = InstanceLookupOptions::new(args.add_issue).with_kind(args.kind);
                 if let Some(as_self_instance) = args.as_self_instance {
-                    options = options.with_as_self_instance(as_self_instance);
+                    return instance.lookup(
+                        i_s,
+                        name,
+                        options.with_as_self_instance(&|| as_self_instance(&instance)),
+                    );
                 } else if let Some(as_self) = as_self_alternative {
                     options = options.with_as_self_instance(as_self);
                 }
@@ -231,7 +235,7 @@ impl Type {
                 TypeVarKind::Bound(bound) => {
                     bound.run_after_lookup_on_each_union_member(
                         None,
-                        args.with_as_self_instance(&|| self.clone()),
+                        args.with_as_self_instance(&|_| self.clone()),
                         result_context,
                         &mut |t, lookup| {
                             if bound.is_union_like(i_s.db) {
@@ -364,7 +368,7 @@ impl Type {
                 {
                     t.run_after_lookup_on_each_union_member(
                         None,
-                        args.with_as_self_instance(&|| self.clone()),
+                        args.with_as_self_instance(&|_| self.clone()),
                         result_context,
                         callable,
                     );
@@ -435,7 +439,7 @@ impl Type {
             ),
             Type::NewType(new_type) => new_type.type_.run_after_lookup_on_each_union_member(
                 None,
-                args.with_as_self_instance(&|| self.clone()),
+                args.with_as_self_instance(&|_| self.clone()),
                 result_context,
                 &mut |_, lookup| callable(self, lookup),
             ),
@@ -478,7 +482,7 @@ impl Type {
                                 None,
                                 args.clone_for_arithmetic()
                                     .with_add_issue(add_issue)
-                                    .with_as_self_instance(&|| intersection_t.clone()),
+                                    .with_as_self_instance(&|_| intersection_t.clone()),
                                 result_context,
                                 &mut |t, lookup| on_lookup_result(t, lookup),
                             );
