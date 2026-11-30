@@ -165,7 +165,7 @@ impl NamedTuple {
         i_s: &InferenceState,
         name: &str,
         from_type: bool,
-        as_self: Option<&dyn Fn() -> Type>,
+        as_self: Option<AsSelf>,
     ) -> LookupDetails<'static> {
         let mut attr_kind = AttributeKind::Attribute;
         let mut replace_method = |method_name| {
@@ -318,7 +318,7 @@ impl NamedTuple {
         &self,
         i_s: &InferenceState,
         name: &str,
-        as_self: Option<&dyn Fn() -> Type>,
+        as_self: Option<AsSelf>,
     ) -> LookupDetails<'_> {
         // TODO use or_else like in lookups
         self.lookup_internal(i_s, name, true, as_self)
@@ -329,7 +329,7 @@ impl NamedTuple {
         i_s: &'a InferenceState,
         add_issue: &dyn Fn(IssueKind) -> bool,
         name: &str,
-        as_self: Option<&dyn Fn() -> Type>,
+        as_self: Option<AsSelf>,
     ) -> LookupDetails<'a> {
         self.lookup_internal(i_s, name, false, as_self)
             .or_else(move || {

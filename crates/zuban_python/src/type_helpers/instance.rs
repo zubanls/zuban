@@ -1113,7 +1113,7 @@ impl LookupDetails<'_> {
     }
 }
 
-type AsSelf<'x> = &'x dyn Fn() -> Type;
+pub type AsSelf<'x> = &'x dyn Fn() -> Type;
 
 #[derive(Copy, Clone)]
 pub(crate) struct InstanceLookupOptions<'x> {
@@ -1173,10 +1173,7 @@ impl<'x> InstanceLookupOptions<'x> {
         self
     }
 
-    pub fn with_maybe_as_self_instance(
-        mut self,
-        as_self_instance: Option<&'x dyn Fn() -> Type>,
-    ) -> Self {
+    pub fn with_maybe_as_self_instance(mut self, as_self_instance: Option<AsSelf<'x>>) -> Self {
         self.as_self_instance = as_self_instance;
         self
     }

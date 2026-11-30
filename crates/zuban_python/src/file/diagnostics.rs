@@ -22,7 +22,6 @@ use crate::{
     },
     imports::ImportResult,
     inferred::{AttributeKind, infer_class_method},
-    matcher::ReplaceSelfInMatcher,
     params::{Param, WrappedParamType, WrappedStar, matches_params},
     prelude::*,
     type_::{
@@ -2724,7 +2723,7 @@ fn is_overload_unmatchable(
 
 fn create_matcher_with_independent_type_vars<T>(
     db: &Database,
-    replace_self: Option<ReplaceSelfInMatcher>,
+    replace_self: Option<AsSelf>,
     c1: &CallableContent,
     c2: &CallableContent,
     callback: impl FnOnce(Matcher, &CallableContent, &CallableContent) -> T,

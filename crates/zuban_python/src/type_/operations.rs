@@ -26,6 +26,8 @@ use crate::{
     },
 };
 
+type LookupAsSelf<'a> = &'a dyn Fn() -> Type;
+
 // This could be Copy, but we want to be aware when it's copied, since the content might cause
 // issues otherwise.
 #[derive(Clone)]
@@ -35,7 +37,7 @@ pub(crate) struct LookupArgs<'db, 'a> {
     name: &'a str,
     kind: LookupKind,
     add_issue: &'a dyn Fn(IssueKind) -> bool,
-    as_self_instance: Option<&'a dyn Fn() -> Type>,
+    as_self_instance: Option<LookupAsSelf<'a>>,
 }
 
 impl<'db, 'a> LookupArgs<'db, 'a> {
@@ -76,7 +78,7 @@ impl<'db, 'a> LookupArgs<'db, 'a> {
         self
     }
 
-    pub fn with_as_self_instance(mut self, as_self_instance: &'a dyn Fn() -> Type) -> Self {
+    pub fn with_as_self_instance(mut self, as_self_instance: LookupAsSelf<'a>) -> Self {
         self.as_self_instance = Some(as_self_instance);
         self
     }
@@ -185,7 +187,7 @@ impl Type {
         let i_s = args.i_s;
         let name = args.name;
         let lookup_on_instance_with_alternative_self =
-            |instance: Instance<'a>, as_self_alternative: Option<&dyn Fn() -> Type>| {
+            |instance: Instance<'a>, as_self_alternative: Option<AsSelf>| {
                 let mut options = InstanceLookupOptions::new(args.add_issue).with_kind(args.kind);
                 if let Some(as_self_instance) = args.as_self_instance {
                     options = options.with_as_self_instance(as_self_instance);
