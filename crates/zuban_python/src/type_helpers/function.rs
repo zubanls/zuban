@@ -15,9 +15,7 @@ use crate::{
         on_argument_type_error, use_cached_param_annotation_type,
     },
     inference_state::Mode,
-    matcher::{
-        CalculatedTypeArgs, ReplaceSelfInMatcher, calc_func_type_vars, calc_untyped_func_type_vars,
-    },
+    matcher::{CalculatedTypeArgs, calc_func_type_vars, calc_untyped_func_type_vars},
     new_class,
     params::{
         InferrableParamIterator, Param, WrappedParamType, WrappedStar, WrappedStarStar,
@@ -164,7 +162,7 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
         i_s: &InferenceState<'db, '_>,
         return_inf: Inferred,
         calculated: CalculatedTypeArgs,
-        replace_self_type: Option<ReplaceSelfInMatcher>,
+        replace_self_type: Option<AsSelf>,
     ) -> Inferred {
         let ret_t = return_inf.as_cow_type(i_s);
         if ret_t.has_type_vars() || ret_t.has_self_type(i_s.db) {
@@ -1991,7 +1989,7 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
         args: &dyn Args<'db>,
         skip_first_argument: bool,
         on_type_error: OnTypeError,
-        replace_self_type: Option<ReplaceSelfInMatcher>,
+        replace_self_type: Option<AsSelf>,
         result_context: &mut ResultContext,
     ) -> Inferred {
         let return_annotation = self.return_annotation();
@@ -2149,7 +2147,7 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
         args: &dyn Args<'db>,
         skip_first_argument: bool,
         on_type_error: OnTypeError,
-        replace_self_type: Option<ReplaceSelfInMatcher>,
+        replace_self_type: Option<AsSelf>,
         result_context: &mut ResultContext,
     ) -> Option<Inferred> {
         // This method is named is_generic_decorator_overload_call in Mypy.
@@ -2252,9 +2250,7 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
 
 #[derive(Copy, Clone)]
 pub(crate) enum FirstParamProperties<'a> {
-    Skip {
-        to_self_instance: &'a dyn Fn() -> Type,
-    },
+    Skip { to_self_instance: AsSelf<'a> },
     None,
 }
 

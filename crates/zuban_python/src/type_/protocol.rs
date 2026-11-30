@@ -11,7 +11,7 @@ use crate::{
     match_::MismatchReason,
     prelude::*,
     type_::{ErrorStrs, LookupArgs, LookupKind, PrettyCallableOptions, format_got_expected},
-    type_helpers::{ClassLookupOptions, Instance, InstanceLookupOptions, TypeOrClass},
+    type_helpers::{ClassLookupOptions, InstanceLookupOptions, TypeOrClass},
     utils::is_magic_method,
 };
 
@@ -76,7 +76,8 @@ impl<'db: 'a, 'a> Class<'a> {
                     // does.
                     matcher.ignore_positional_param_names = false;
                     if !matches!(other, Type::Class(_)) {
-                        let inf1 = Instance::new(c, None)
+                        let inf1 = c
+                            .instance()
                             .type_lookup(
                                 i_s,
                                 |issue| {
@@ -158,18 +159,47 @@ impl<'db: 'a, 'a> Class<'a> {
                 };
                 other.run_after_lookup_on_each_union_member(
                     None,
-                    LookupArgs::new(i_s, self.node_ref.file, name).with_kind(kind)
+                    LookupArgs::new(i_s, self.node_ref.file, name)
+                        .with_kind(kind)
+                        .with_as_self_instance(&|instance| {
+                            let db = i_s.db;
+                            if other.for_any_in_union(db, &|t| {
+                                t.inner_generic_class_with_db(db)
+                                    .is_some_and(|c1| {
+                                        let has_class = |t: &Type| {
+                                            t.inner_generic_class_with_db(db).is_some_and(|c2| {
+                                                c1.node_ref == c2.node_ref
+                                            })
+                                        };
+                                        t.find_in_type_generics(db, &mut |t| {
+                                            has_class(t) && t.find_in_type_generics(db, &mut |t| {
+                                                has_class(t)
+                                            })
+                                        })
+                                    })
+                            }) {
+                                // It feels bad to return ERROR here, but adding Self generics here
+                                // when there are already 3 levels of them will most likely lead to
+                                // a recursion. There might be better ways to do this, but I'm not
+                                // sure what that would require.
+                                debug!("Problem: Return Any for Self type resolution, \
+                                        because of nested protocols");
+                                Type::Any(AnyCause::Internal)
+                            } else {
+                                instance.class.as_type(db)
+                            }
+                        })
                     .with_add_issue(
-                    &|issue| {
-                        // Deprecated should not affect matching
-                        if let IssueKind::Deprecated { .. } = &issue {
-                            return false;
-                        }
-                        let issue_str = self.node_ref.issue_to_str(i_s, issue);
-                        debug!("Issue in protocol: {}", issue_str);
-                        *had_error.borrow_mut() = Some(issue_str);
-                        false
-                    }),
+                        &|issue| {
+                            // Deprecated should not affect matching
+                            if let IssueKind::Deprecated { .. } = &issue {
+                                return false;
+                            }
+                            let issue_str = self.node_ref.issue_to_str(i_s, issue);
+                            debug!("Issue in protocol: {}", issue_str);
+                            *had_error.borrow_mut() = Some(issue_str);
+                            false
+                        }),
                     &mut ResultContext::Unknown,
                     &mut |_, mut lookup_details| {
                         if name == "__hash__"

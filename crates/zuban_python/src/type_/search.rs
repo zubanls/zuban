@@ -97,6 +97,16 @@ impl SearchTypeVars for Type {
         if check(self) {
             return true;
         }
+        self.find_in_type_generics(db, check)
+    }
+}
+
+impl Type {
+    pub fn find_in_type_generics(
+        &self,
+        db: &Database,
+        check: &mut impl FnMut(&Type) -> bool,
+    ) -> bool {
         let mut search_in_generic_class = |c: &GenericClass| {
             Generics::from_class_generics(db, ClassNodeRef::from_link(db, c.link), &c.generics)
                 .iter(db)

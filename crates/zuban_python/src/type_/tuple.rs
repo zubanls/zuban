@@ -16,7 +16,7 @@ use crate::{
     getitem::{SliceType, SliceTypeContent},
     inferred::AttributeKind,
     type_helpers::Generics,
-    type_helpers::{ClassExecutionResult, Instance, LookupDetails, TypeOrClass},
+    type_helpers::{ClassExecutionResult, LookupDetails, TypeOrClass},
     utils::{arc_slice_into_vec, join_with_commas},
 };
 use crate::{prelude::*, type_::IteratorContent};
@@ -154,7 +154,8 @@ impl Tuple {
                     .is_simple_sub_type_of(i_s, &i_s.db.python_state.int_type())
                     .bool()
                 {
-                    Instance::new(self.class(i_s.db), None)
+                    self.class(i_s.db)
+                        .instance()
                         .type_lookup(i_s, add_issue, "__getitem__")
                         .into_inferred()
                         .execute(i_s, &slice_type.as_args(*i_s));
@@ -769,7 +770,7 @@ fn tuple_add<'db>(
         tuple.clone(),
         "__add__",
         tuple_add_internal,
-        || Instance::new(tuple.class(i_s.db), None),
+        || tuple.class(i_s.db).instance(),
     )
 }
 
@@ -829,7 +830,7 @@ fn tuple_mul<'db>(
         tuple.clone(),
         "__mul__",
         tuple_mul_internal,
-        || Instance::new(tuple.class(i_s.db), None),
+        || tuple.class(i_s.db).instance(),
     )
 }
 

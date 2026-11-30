@@ -150,7 +150,8 @@ impl<'a> Instance<'a> {
         match assign_to.as_ref() {
             Type::Class(c) => {
                 let descriptor = c.class(i_s.db);
-                if let Some(__set__) = Instance::new(descriptor, None)
+                if let Some(__set__) = descriptor
+                    .instance()
                     .type_lookup(i_s, add_issue, "__set__")
                     .into_maybe_inferred()
                 {
@@ -158,7 +159,7 @@ impl<'a> Instance<'a> {
                     calculate_set_descriptor(i_s, from, __set__, inst, value);
                     // Return an error regardless so it does not get narrowed.
                     return false;
-                } else if let Some(inf) = Instance::new(descriptor, None).bind_dunder_get(
+                } else if let Some(inf) = descriptor.instance().bind_dunder_get(
                     i_s,
                     |issue| from.add_issue(i_s, issue),
                     self.class.as_type(i_s.db),
@@ -1112,13 +1113,15 @@ impl LookupDetails<'_> {
     }
 }
 
+pub type AsSelf<'x> = &'x dyn Fn() -> Type;
+
 #[derive(Copy, Clone)]
 pub(crate) struct InstanceLookupOptions<'x> {
     add_issue: &'x dyn Fn(IssueKind) -> bool,
     kind: LookupKind,
     super_count: usize,
     skip_first_self: bool,
-    as_self_instance: Option<&'x dyn Fn() -> Type>,
+    as_self_instance: Option<AsSelf<'x>>,
     check_dunder_getattr: bool,
     disallow_lazy_bound_method: bool,
     without_object: bool,
@@ -1170,15 +1173,12 @@ impl<'x> InstanceLookupOptions<'x> {
         self
     }
 
-    pub fn with_maybe_as_self_instance(
-        mut self,
-        as_self_instance: Option<&'x dyn Fn() -> Type>,
-    ) -> Self {
+    pub fn with_maybe_as_self_instance(mut self, as_self_instance: Option<AsSelf<'x>>) -> Self {
         self.as_self_instance = as_self_instance;
         self
     }
 
-    pub fn with_as_self_instance(mut self, as_self_instance: &'x dyn Fn() -> Type) -> Self {
+    pub fn with_as_self_instance(mut self, as_self_instance: AsSelf<'x>) -> Self {
         self.as_self_instance = Some(as_self_instance);
         self
     }

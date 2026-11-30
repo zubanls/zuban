@@ -922,3 +922,22 @@ class PropertyLike(Protocol):
     @overload
     def __get__(self, instance: T, owner: type[T] | None = None) -> Any: ...
     def __get__(self, instance: T | None, owner: type[T] | None = None) -> Any | Self: ...
+
+
+[case protocol_with_exact_dunder_class]
+from typing import Protocol, Generic, TypeVar, override, Sequence
+
+T = TypeVar("T")
+
+class Just(Protocol, Generic[T]):
+    @property
+    @override
+    def __class__(self, /) -> type[T]: ...
+    @__class__.setter
+    @override
+    def __class__(self, t: type[T], /) -> None: ...
+
+x: Sequence[Just[float]] = [True]  # E: List item 0 has incompatible type "bool"; expected "Just[float]" \
+                                   # N: Following member(s) of "bool" have conflicts: \
+                                   # N:     __class__: expected setter type "type[float]", got "type[bool]" \
+                                   # N:     Setter types should behave contravariantly

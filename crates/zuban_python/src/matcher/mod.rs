@@ -43,7 +43,6 @@ use crate::{
     utils::join_with_commas,
 };
 
-pub type ReplaceSelfInMatcher<'x> = &'x dyn Fn() -> Type;
 pub type CheckedTypeRecursion<'a> = AlreadySeen<'a, (&'a Type, &'a Type)>;
 
 thread_local! {
@@ -74,7 +73,7 @@ pub(crate) struct Matcher<'a> {
     ignore_promotions: bool,
     pub is_matching_context: bool,
     pub precise_matching: bool, // This is what Mypy does with proper_subtype=True
-    pub replace_self: Option<ReplaceSelfInMatcher<'a>>,
+    pub replace_self: Option<AsSelf<'a>>,
     pub ignore_positional_param_names: bool, // Matches `ignore_pos_arg_names` in Mypy
     match_reverse: bool,                     // For contravariance subtypes
     type_var_specific_matching_cache: MatchingTypesCacheType,
@@ -85,7 +84,7 @@ impl<'a> Matcher<'a> {
         class: Option<&'a Class<'a>>,
         func_like: &'a dyn FuncLike,
         type_var_matchers: Vec<TypeVarMatcher>,
-        replace_self: Option<ReplaceSelfInMatcher<'a>>,
+        replace_self: Option<AsSelf<'a>>,
     ) -> Self {
         Self {
             class,
@@ -96,7 +95,7 @@ impl<'a> Matcher<'a> {
         }
     }
 
-    pub fn new_self_replacer(replace_self: ReplaceSelfInMatcher<'a>) -> Self {
+    pub fn new_self_replacer(replace_self: AsSelf<'a>) -> Self {
         Self {
             replace_self: Some(replace_self),
             ..Self::default()
@@ -132,7 +131,7 @@ impl<'a> Matcher<'a> {
 
     pub fn new_reverse_callable_matcher(
         callable: &'a Callable<'a>,
-        replace_self: Option<ReplaceSelfInMatcher<'a>>,
+        replace_self: Option<AsSelf<'a>>,
     ) -> Self {
         Self {
             match_reverse: true,
@@ -149,7 +148,7 @@ impl<'a> Matcher<'a> {
     pub(crate) fn new_function_matcher(
         function: &'a Function<'a, 'a>,
         type_vars: &TypeVarLikes,
-        replace_self: ReplaceSelfInMatcher<'a>,
+        replace_self: AsSelf<'a>,
     ) -> Self {
         let type_var_matcher = (!type_vars.is_empty())
             .then(|| TypeVarMatcher::new(function.node_ref.as_link(), type_vars.clone()));

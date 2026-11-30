@@ -351,6 +351,13 @@ impl Type {
         })
     }
 
+    pub fn for_any_in_union(&self, db: &Database, callback: &impl Fn(&Type) -> bool) -> bool {
+        self.iter_with_unpacked_unions(db).any(|t| match t {
+            Type::Intersection(intersection) => intersection.iter_entries().any(callback),
+            _ => callback(t),
+        })
+    }
+
     pub fn valid_in_type_form_assignment(&self, db: &Database) -> bool {
         self.iter_with_unpacked_unions(db)
             .all(|t| matches!(t, Type::TypeForm(_) | Type::Type(_) | Type::None))

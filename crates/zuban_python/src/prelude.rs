@@ -22,6 +22,6 @@ pub(crate) use crate::{
         TypeVar, TypeVarKind, TypeVarLike, TypeVarLikeUsage, TypeVarLikes, TypeVarTuple,
         TypeVarTupleUsage, TypeVarUsage, TypedDict, Variance,
     },
-    type_helpers::Class,
+    type_helpers::{AsSelf, Class},
     utils::debug_indent,
 };

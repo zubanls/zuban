@@ -412,7 +412,7 @@ impl<'db: 'a, 'a> Class<'a> {
                 MetaclassState::Unknown => LookupDetails::any(AnyCause::Todo),
                 MetaclassState::None if ignore_no_metaclass => return LookupDetails::none(),
                 _ => {
-                    let instance = Instance::new(class_infos.metaclass(i_s.db), None);
+                    let instance = class_infos.metaclass(i_s.db).instance();
                     let need_to_replace_self_type_var = Cell::new(false);
                     let mut result = instance.lookup(
                         i_s,

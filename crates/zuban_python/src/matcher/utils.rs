@@ -3,7 +3,7 @@ pub(super) use utils::AlreadySeen;
 
 use parsa_python_cst::ParamKind;
 
-use super::{ReplaceSelfInMatcher, type_var_matcher::TypeVarMatcher};
+use super::type_var_matcher::TypeVarMatcher;
 use crate::prelude::*;
 use crate::{
     arguments::{Arg, InferredArg},
@@ -334,7 +334,7 @@ pub(crate) fn calc_func_type_vars<'db: 'a, 'a>(
     skip_first_param: bool,
     type_vars: &TypeVarLikes,
     match_in_definition: PointLink,
-    replace_self: Option<ReplaceSelfInMatcher>,
+    replace_self: Option<AsSelf>,
     result_context: &mut ResultContext,
     on_type_error: Option<OnTypeError>,
 ) -> CalculatedTypeArgs {
@@ -361,7 +361,7 @@ pub(crate) fn calc_untyped_func_type_vars<'db: 'a, 'a>(
     skip_first_param: bool,
     type_vars: &'a TypeVarLikes,
     match_in_definition: PointLink,
-    replace_self: Option<ReplaceSelfInMatcher>,
+    replace_self: Option<AsSelf>,
     result_context: &mut ResultContext,
     on_type_error: OnTypeError,
 ) -> CalculatedTypeArgs {
@@ -454,7 +454,7 @@ pub(crate) fn calc_callable_type_vars<'db: 'a, 'a>(
 fn get_matcher<'a>(
     func_like: &'a dyn FuncLike,
     match_in_definition: PointLink,
-    replace_self: Option<ReplaceSelfInMatcher<'a>>,
+    replace_self: Option<AsSelf<'a>>,
     type_vars: &TypeVarLikes,
 ) -> Matcher<'a> {
     let matcher = if type_vars.is_empty() {

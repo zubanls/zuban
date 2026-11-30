@@ -173,3 +173,29 @@ class C:
     @x.setter
     def x(self, value: int) -> None:
         self._x = value
+
+[case protocol_self_type_expansion_should_not_crash]
+# From GH #378
+from typing import Protocol, TypeVar, overload
+
+_GMaybeTZT = TypeVar("_GMaybeTZT", covariant=True)
+_FuncTZ = TypeVar("_FuncTZ")
+
+class Time(Protocol[_GMaybeTZT]):
+    @overload
+    def replace(self, other: int):
+        pass
+
+    @overload
+    def replace(tzinfo: _FuncTZ) -> Time[_FuncTZ]:
+        pass
+
+class DateTime(Protocol):
+    def replace(self) -> DateTime:
+        pass
+
+def check_other(a: Time[DateTime], t: Time, d: DateTime):
+    t1: Time = t
+    d1: DateTime = d
+    d2: DateTime = t
+    x: DateTime = a
