@@ -183,10 +183,7 @@ impl Literal {
     }
 
     pub fn as_instance<'db>(&self, db: &'db Database) -> Instance<'db> {
-        Instance::new(
-            Class::from_non_generic_node_ref(self.fallback_node_ref(db)),
-            None,
-        )
+        Class::from_non_generic_node_ref(self.fallback_node_ref(db)).instance()
     }
 
     pub fn fallback_type(&self, db: &Database) -> Type {

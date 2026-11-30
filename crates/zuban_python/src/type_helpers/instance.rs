@@ -150,7 +150,8 @@ impl<'a> Instance<'a> {
         match assign_to.as_ref() {
             Type::Class(c) => {
                 let descriptor = c.class(i_s.db);
-                if let Some(__set__) = Instance::new(descriptor, None)
+                if let Some(__set__) = descriptor
+                    .instance()
                     .type_lookup(i_s, add_issue, "__set__")
                     .into_maybe_inferred()
                 {
@@ -158,7 +159,7 @@ impl<'a> Instance<'a> {
                     calculate_set_descriptor(i_s, from, __set__, inst, value);
                     // Return an error regardless so it does not get narrowed.
                     return false;
-                } else if let Some(inf) = Instance::new(descriptor, None).bind_dunder_get(
+                } else if let Some(inf) = descriptor.instance().bind_dunder_get(
                     i_s,
                     |issue| from.add_issue(i_s, issue),
                     self.class.as_type(i_s.db),

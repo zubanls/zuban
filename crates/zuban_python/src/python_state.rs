@@ -1224,7 +1224,7 @@ impl PythonState {
             // TODO this might not be correct, but does it really matter?
             return self.object_class().instance();
         };
-        Instance::new(Class::from_non_generic_node_ref(none_node_ref), None)
+        Class::from_non_generic_node_ref(none_node_ref).instance()
     }
 
     pub fn ellipsis_link(&self) -> PointLink {
@@ -1277,10 +1277,7 @@ impl PythonState {
     }
 
     pub fn module_instance(&self) -> Instance<'_> {
-        Instance::new(
-            Class::from_non_generic_node_ref(self.module_node_ref()),
-            None,
-        )
+        Class::from_non_generic_node_ref(self.module_node_ref()).instance()
     }
 
     pub fn object_type_ref(&self) -> &Type {

@@ -7,7 +7,7 @@ use super::{TypeLikeInTypeVar, TypeVarKindInfos};
 use crate::file::FuncNodeRef;
 use crate::inferred::AttributeKind;
 use crate::prelude::*;
-use crate::type_helpers::{Instance, InstanceLookupOptions, LookupDetails};
+use crate::type_helpers::{InstanceLookupOptions, LookupDetails};
 use crate::{
     format_data::ParamsStyle,
     params::{
@@ -897,8 +897,13 @@ impl CallableContent {
         name: &str,
         options: InstanceLookupOptions,
     ) -> LookupDetails<'a> {
-        let fallback =
-            || Instance::new(i_s.db.python_state.function_class(), None).lookup(i_s, name, options);
+        let fallback = || {
+            i_s.db
+                .python_state
+                .function_class()
+                .instance()
+                .lookup(i_s, name, options)
+        };
         match &self.kind {
             FunctionKind::Property {
                 had_first_self_or_class_annotation,

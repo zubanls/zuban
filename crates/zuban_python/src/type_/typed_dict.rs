@@ -15,7 +15,7 @@ use crate::{
     match_::MismatchReason,
     new_class,
     type_::{ErrorStrs, LookupKind, OnTypeError, StarStarParamType},
-    type_helpers::{Instance, InstanceLookupOptions, LookupDetails},
+    type_helpers::{InstanceLookupOptions, LookupDetails},
     utils::join_with_commas,
 };
 
@@ -930,7 +930,7 @@ fn typed_dict_method_with_fallback<'db>(
         td,
         name,
         handler,
-        || Instance::new(i_s.db.python_state.typed_dict_class(), None),
+        || i_s.db.python_state.typed_dict_class().instance(),
     )
 }
 
@@ -1234,7 +1234,7 @@ pub(crate) fn lookup_on_typed_dict<'a>(
             return as_callable_without_params(i_s.db, td, "values", return_type);
         }
         _ => {
-            return Instance::new(i_s.db.python_state.typed_dict_class(), None).lookup(
+            return i_s.db.python_state.typed_dict_class().instance().lookup(
                 i_s,
                 name,
                 InstanceLookupOptions::new(add_issue)

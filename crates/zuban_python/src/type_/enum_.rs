@@ -9,9 +9,7 @@ use crate::{
     file::File as _,
     inferred::AttributeKind,
     type_::LookupKind,
-    type_helpers::{
-        ClassLookupOptions, Instance, InstanceLookupOptions, LookupDetails, TypeOrClass,
-    },
+    type_helpers::{ClassLookupOptions, InstanceLookupOptions, LookupDetails, TypeOrClass},
 };
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
@@ -374,7 +372,9 @@ fn lookup_on_enum_instance_fallback<'a>(
     if lookup.is_some() {
         LookupDetails::new(Type::Enum(enum_.clone()), lookup, AttributeKind::Attribute)
     } else {
-        Instance::new(enum_.class(i_s.db), None)
+        enum_
+            .class(i_s.db)
+            .instance()
             .lookup(
                 i_s,
                 name,
@@ -414,7 +414,7 @@ pub(crate) fn lookup_on_enum_member_instance<'a>(
             "value" | "_value_" => {
                 let value = member.value();
                 if value.is_none() {
-                    let result = Instance::new(enum_class, None).lookup_with_details(
+                    let result = enum_class.instance().lookup_with_details(
                         i_s,
                         add_issue,
                         name,

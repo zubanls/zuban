@@ -11,7 +11,7 @@ use crate::{
     match_::MismatchReason,
     prelude::*,
     type_::{ErrorStrs, LookupArgs, LookupKind, PrettyCallableOptions, format_got_expected},
-    type_helpers::{ClassLookupOptions, Instance, InstanceLookupOptions, TypeOrClass},
+    type_helpers::{ClassLookupOptions, InstanceLookupOptions, TypeOrClass},
     utils::is_magic_method,
 };
 
@@ -76,7 +76,8 @@ impl<'db: 'a, 'a> Class<'a> {
                     // does.
                     matcher.ignore_positional_param_names = false;
                     if !matches!(other, Type::Class(_)) {
-                        let inf1 = Instance::new(c, None)
+                        let inf1 = c
+                            .instance()
                             .type_lookup(
                                 i_s,
                                 |issue| {

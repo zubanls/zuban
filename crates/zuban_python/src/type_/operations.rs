@@ -256,11 +256,11 @@ impl Type {
                     // should just use a precreated object() from somewhere.
                     callable(
                         self,
-                        Instance::new(i_s.db.python_state.object_class(), None).lookup(
-                            i_s,
-                            name,
-                            options(),
-                        ),
+                        i_s.db
+                            .python_state
+                            .object_class()
+                            .instance()
+                            .lookup(i_s, name, options()),
                     )
                 }
                 TypeVarKind::Unrestricted => {
@@ -269,7 +269,7 @@ impl Type {
                     // should just use a precreated object() from somewhere.
                     callable(
                         self,
-                        Instance::new(s.object_class(), None).lookup(i_s, name, options()),
+                        s.object_class().instance().lookup(i_s, name, options()),
                     )
                 }
             },
@@ -325,11 +325,11 @@ impl Type {
             ),
             Type::FunctionOverload(_) => callable(
                 self,
-                Instance::new(i_s.db.python_state.function_class(), None).lookup(
-                    i_s,
-                    name,
-                    options(),
-                ),
+                i_s.db
+                    .python_state
+                    .function_class()
+                    .instance()
+                    .lookup(i_s, name, options()),
             ),
             Type::Callable(c) => callable(self, c.lookup(i_s, self, name, options())),
             Type::Module(file_index) => {
@@ -407,8 +407,7 @@ impl Type {
                             .with_as_type_type(&|| (**bound_to).clone()),
                     )
                 } else {
-                    let instance = Instance::new(class, None);
-                    instance.lookup(
+                    class.instance().lookup(
                         i_s,
                         name,
                         InstanceLookupOptions::new(args.add_issue)
@@ -816,7 +815,7 @@ impl Type {
 
     pub(crate) fn iter(&self, i_s: &InferenceState, infos: IterInfos) -> IteratorContent {
         match self {
-            Type::Class(c) => Instance::new(c.class(i_s.db), None).iter(i_s, self, infos),
+            Type::Class(c) => c.class(i_s.db).instance().iter(i_s, self, infos),
             Type::Tuple(tuple) => tuple.iter(),
             Type::NamedTuple(nt) => nt.iter(),
             Type::Union(union) => {

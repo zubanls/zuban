@@ -38,7 +38,7 @@ use crate::{
         TupleUnpack, UnionType, dataclass_converter_fields_lookup, format_got_expected,
     },
     type_helpers::{
-        ClassLookupOptions, FirstParamKind, Function, GeneratorType, Generics, Instance,
+        ClassLookupOptions, FirstParamKind, Function, GeneratorType, Generics,
         InstanceLookupOptions, LookupDetails, TypeOrClass, cache_class_name, is_private,
     },
 };
@@ -1832,7 +1832,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                     continue;
                 }
                 Type::Dataclass(d) => {
-                    let inst = Instance::new(d.class(i_s.db), None);
+                    let inst = d.class(i_s.db).instance();
                     if d.options.frozen == Some(true) {
                         // For dataclass_transform there are dataclasses that are initialized by a
                         // metaclass and have an unknown frozen state. See also

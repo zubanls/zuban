@@ -33,7 +33,7 @@ use crate::{
     },
     type_helpers::{
         Callable, ClassLookupOptions, FirstParamKind, FirstParamProperties, Function, Generics,
-        Instance, InstanceLookupOptions, LookupDetails, TypeOrClass, cache_class_name,
+        InstanceLookupOptions, LookupDetails, TypeOrClass, cache_class_name,
         check_type_var_variance_validity_for_type, is_private,
     },
 };
@@ -1326,7 +1326,7 @@ impl Inference<'_, '_, '_> {
                 // to test it well.
                 return;
             }
-            let override_details = Instance::new(c, None).lookup_on_self(
+            let override_details = c.instance().lookup_on_self(
                 self.i_s,
                 &|issue| from.add_issue(i_s, issue),
                 name,
@@ -2765,7 +2765,7 @@ fn find_and_check_override(
     has_override_decorator: bool,
     is_special_override: bool,
 ) {
-    let instance = Instance::new(override_class, None);
+    let instance = override_class.instance();
     let add_lookup_issue = |_issue| {
         // TODO we need to work on this, see testSelfTypeOverrideCompatibility
         false
@@ -3420,10 +3420,10 @@ pub fn check_multiple_inheritance<'x, BASES: Iterator<Item = &'x Type>>(
             }
         };
 
-        let instance1 = Instance::new(cls1, None);
+        let instance1 = cls1.instance();
         for base2 in bases().skip(i + 1) {
             let instance2 = match base2.maybe_class(db) {
-                Some(c) => Instance::new(c, None),
+                Some(c) => c.instance(),
                 None => continue,
             };
             instance1.run_on_symbols(|name| {
