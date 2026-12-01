@@ -12,8 +12,8 @@ use vfs::FileIndex;
 use crate::{
     arguments::{CombinedArgs, KnownArgs},
     file::{
-        ANNOTATION_TO_EXPR_DIFFERENCE, maybe_saved_annotation, on_argument_type_error,
-        should_add_deprecated, use_cached_annotation_or_type_comment,
+        ANNOTATION_TO_EXPR_DIFFERENCE, FLOW_ANALYSIS, maybe_saved_annotation,
+        on_argument_type_error, should_add_deprecated, use_cached_annotation_or_type_comment,
     },
     getitem::SliceType,
     new_class,
@@ -23,9 +23,8 @@ use crate::{
         IterInfos, IteratorContent, LookupArgs, LookupKind, NeverCause, OnLookupError, OnTypeError,
         execute_tuple_class, execute_type_of_type,
     },
-    type_helpers::Generics,
     type_helpers::{
-        BoundMethod, BoundMethodFunction, FirstParamProperties, Function, LookupDetails,
+        BoundMethod, BoundMethodFunction, FirstParamProperties, Function, Generics, LookupDetails,
         OverloadedFunction, execute_assert_type, execute_cast, execute_isinstance,
         execute_issubclass, execute_reveal_type, execute_super,
     },
@@ -297,7 +296,11 @@ impl<'db: 'slf, 'slf> Inferred {
         let Some(ComplexPoint::TypeInstance(t)) = self.maybe_complex_point(i_s.db) else {
             return None;
         };
-        t.has_any_with_unknown_type_params(i_s.db).then(|| {
+        (t.has_any_with_unknown_type_params(i_s.db)
+            // TODO this is incorrect in some cases. It however gets rid of some annoying cases
+            // where we gather types with containers.
+            && !FLOW_ANALYSIS.with(|fa| fa.is_accumulating_types()))
+        .then(|| {
             if !i_s.db.project.flags.allow_incomplete_generics && !i_s.in_untyped_context() {
                 let for_ = from.as_code();
                 // Mypy does not enforce a type annotation for _

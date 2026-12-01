@@ -512,3 +512,18 @@ def f(x, y: list, bl: bool) -> None:
     k = list or {}  # E: Need type annotation for "k"
     l = bl or {}  # E: Need type annotation for "l"
     print(a, b, c, d, e, f, g, h, i, j, k, l)
+
+[case frozenset_inferred_from_other_elements]
+from typing import assert_type
+
+X = frozenset([1])
+
+#def f1() -> None:
+#    for name, second in [('x', X), ('y', frozenset())]:
+#        assert_type(name, str)
+#        assert_type(second, frozenset[int])
+
+def f2() -> None:
+    for name, second in ('x', X), ('y', frozenset()):
+        assert_type(name, str)
+        assert_type(second, frozenset[int])

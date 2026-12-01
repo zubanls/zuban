@@ -707,7 +707,7 @@ impl FlowAnalysis {
         let entries = &mut tos_frame.entries;
         for entry in &mut *entries {
             if entry.key.equals(i_s.db, &new_entry.key) {
-                if self.accumulating_types.get() > 0 {
+                if self.is_accumulating_types() {
                     entry.type_ = entry.simplified_union(i_s, &new_entry);
                     entry.widens |= new_entry.widens;
                 } else {
@@ -1060,6 +1060,10 @@ impl FlowAnalysis {
         }
         debug_assert!(self.delayed_diagnostics.borrow().is_empty());
         *self.delayed_diagnostics.borrow_mut() = old;
+    }
+
+    pub fn is_accumulating_types(&self) -> bool {
+        self.accumulating_types.get() > 0
     }
 
     pub fn start_accumulating_types(&self) {
