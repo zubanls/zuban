@@ -190,7 +190,13 @@ impl<'a> ResultContext<'a, '_> {
         })
         .flatten()
         .flatten()
-        .unwrap_or_else(|| callable(TupleContextIterator::Unknown))
+        .unwrap_or_else(|| {
+            callable(match self {
+                ResultContext::Unknown => TupleContextIterator::Unknown,
+                _ if self.is_unused() => TupleContextIterator::ExpectUnused,
+                _ => TupleContextIterator::ValueExpected,
+            })
+        })
     }
 
     pub fn is_annotation_assignment(&self) -> bool {
@@ -280,16 +286,23 @@ pub(crate) enum TupleContextIterator<'a> {
     ArbitraryLen(&'a Type),
     FixedLen(std::slice::Iter<'a, Type>),
     Unknown,
+    ExpectUnused,
+    ValueExpected,
 }
 
 impl<'a> Iterator for TupleContextIterator<'a> {
-    type Item = &'a Type;
+    type Item = ResultContext<'a, 'static>;
 
     fn next(&mut self) -> Option<Self::Item> {
         Some(match self {
-            Self::ArbitraryLen(t) => t,
-            Self::FixedLen(items) => items.next().unwrap_or(&Type::Any(AnyCause::Todo)),
-            Self::Unknown => &Type::Any(AnyCause::Todo),
+            Self::ArbitraryLen(t) => ResultContext::new_known(t),
+            Self::FixedLen(items) => match items.next() {
+                Some(t) => ResultContext::new_known(t),
+                None => ResultContext::Unknown,
+            },
+            Self::Unknown => ResultContext::Unknown,
+            Self::ExpectUnused => ResultContext::ExpectUnused,
+            Self::ValueExpected => ResultContext::ValueExpected,
         })
     }
 }
