@@ -2305,7 +2305,8 @@ impl<'x> Param<'x> for FunctionParam<'x> {
         fn dbt<'a>(t: Option<&Cow<'a, Type>>) -> Option<&'a Type> {
             t.map(|t| {
                 let Cow::Borrowed(t) = t else {
-                    unreachable!();
+                    recoverable_error!("Expected borrowed type, but got {t:?}");
+                    return &Type::ERROR;
                 };
                 *t
             })
@@ -2344,7 +2345,7 @@ impl<'x> Param<'x> for FunctionParam<'x> {
                 })) => {
                     debug_assert_eq!(*link, db.python_state.dict_node_ref().as_link());
                     let Generic::TypeArg(t) = &generics[1.into()] else {
-                        unreachable!();
+                        unreachable!("Expected dict, but got {t:?}");
                     };
                     WrappedStarStar::ValueType(Some(Cow::Borrowed(t)))
                 }
