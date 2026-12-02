@@ -2302,15 +2302,13 @@ impl<'x> Param<'x> for FunctionParam<'x> {
     fn specific<'db: 'x>(&self, db: &'db Database) -> WrappedParamType<'x> {
         let t = self.annotation(db);
 
-        fn expect_borrowed<'a>(t: &Cow<'a, Type>) -> &'a Type {
-            let Cow::Borrowed(t) = t else {
-                unreachable!();
-            };
-            t
-        }
-
         fn dbt<'a>(t: Option<&Cow<'a, Type>>) -> Option<&'a Type> {
-            t.map(|t| expect_borrowed(t))
+            t.map(|t| {
+                let Cow::Borrowed(t) = t else {
+                    unreachable!();
+                };
+                *t
+            })
         }
 
         match self.kind(db) {
@@ -2321,44 +2319,44 @@ impl<'x> Param<'x> for FunctionParam<'x> {
                 Some(Type::ParamSpecArgs(param_spec_usage)) => {
                     WrappedStar::ParamSpecArgs(param_spec_usage)
                 }
-                _ => match t {
-                    Some(t) => {
-                        let Type::Tuple(tup) = expect_borrowed(&t) else {
-                            unreachable!()
-                        };
-                        match &tup.args {
-                            TupleArgs::ArbitraryLen(t) => {
-                                WrappedStar::ArbitraryLen(Some(Cow::Borrowed(t.as_ref())))
-                            }
-                            TupleArgs::WithUnpack(_) => WrappedStar::UnpackedTuple(tup.clone()),
-                            TupleArgs::FixedLen(ts) => {
-                                WrappedStar::UnpackedTuple(Tuple::new_fixed_length(ts.clone()))
-                            }
-                        }
+                Some(Type::Tuple(tup)) => match &tup.args {
+                    TupleArgs::ArbitraryLen(t) => {
+                        WrappedStar::ArbitraryLen(Some(Cow::Borrowed(t.as_ref())))
                     }
-                    None => WrappedStar::ArbitraryLen(None),
+                    TupleArgs::WithUnpack(_) => WrappedStar::UnpackedTuple(tup.clone()),
+                    TupleArgs::FixedLen(ts) => {
+                        WrappedStar::UnpackedTuple(Tuple::new_fixed_length(ts.clone()))
+                    }
                 },
+                Some(t) => {
+                    recoverable_error!("Expected a tuple, but got {}", t.format_short(db));
+                    WrappedStar::ArbitraryLen(None)
+                }
+                None => WrappedStar::ArbitraryLen(None),
             }),
             ParamKind::StarStar => WrappedParamType::StarStar(match dbt(t.as_ref()) {
                 Some(Type::ParamSpecKwargs(param_spec_usage)) => {
                     WrappedStarStar::ParamSpecKwargs(param_spec_usage)
                 }
-                _ => t
-                    .map(|t| match expect_borrowed(&t) {
-                        Type::Class(GenericClass {
-                            link,
-                            generics: ClassGenerics::List(generics),
-                        }) => {
-                            debug_assert_eq!(*link, db.python_state.dict_node_ref().as_link());
-                            let Generic::TypeArg(t) = &generics[1.into()] else {
-                                unreachable!();
-                            };
-                            WrappedStarStar::ValueType(Some(Cow::Borrowed(t)))
-                        }
-                        Type::TypedDict(td) => WrappedStarStar::UnpackTypedDict(td.clone()),
-                        _ => unreachable!(),
-                    })
-                    .unwrap_or(WrappedStarStar::ValueType(None)),
+                Some(Type::Class(GenericClass {
+                    link,
+                    generics: ClassGenerics::List(generics),
+                })) => {
+                    debug_assert_eq!(*link, db.python_state.dict_node_ref().as_link());
+                    let Generic::TypeArg(t) = &generics[1.into()] else {
+                        unreachable!();
+                    };
+                    WrappedStarStar::ValueType(Some(Cow::Borrowed(t)))
+                }
+                Some(Type::TypedDict(td)) => WrappedStarStar::UnpackTypedDict(td.clone()),
+                Some(t) => {
+                    recoverable_error!(
+                        "Expected a dict or TypedDict, but got {}",
+                        t.format_short(db)
+                    );
+                    WrappedStarStar::ValueType(None)
+                }
+                None => WrappedStarStar::ValueType(None),
             }),
         }
     }
