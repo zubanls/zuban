@@ -3895,7 +3895,7 @@ impl<'db, 'file> NameResolution<'db, 'file, '_> {
                     Specific::AnnotationOrTypeCommentWithTypeVars
                         | Specific::AnnotationOrTypeCommentWithoutTypeVars
                 ));
-                self.use_cached_annotation_internal(star_expr.index())
+                Cow::Borrowed(self.use_cached_annotation_internal(star_expr.index()))
             }
             Err(expr) => {
                 self.use_cached_annotation_or_type_comment_type_internal(annotation_index, expr)
@@ -3929,20 +3929,20 @@ impl<'db, 'file> NameResolution<'db, 'file, '_> {
                     "{:?}",
                     point.specific()
                 );
-                self.use_cached_annotation_internal(expr.index())
+                Cow::Borrowed(self.use_cached_annotation_internal(expr.index()))
             }
         }
     }
 
-    fn use_cached_annotation_internal(&self, type_storage_index: NodeIndex) -> Cow<'file, Type> {
+    fn use_cached_annotation_internal(&self, type_storage_index: NodeIndex) -> &'file Type {
         let p = self.file.points.get(type_storage_index);
         if !p.calculated() {
             recoverable_error!("Tried to access uncalculated annotation");
-            return Cow::Borrowed(&Type::ERROR);
+            return &Type::ERROR;
         }
         let complex_index = p.complex_index();
         match self.file.complex_points.get(complex_index) {
-            ComplexPoint::TypeInstance(t) => Cow::Borrowed(t),
+            ComplexPoint::TypeInstance(t) => t,
             _ => unreachable!(),
         }
     }
