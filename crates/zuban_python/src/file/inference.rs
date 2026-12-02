@@ -3896,23 +3896,17 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                     0,
                 )
             };
-            for (entry, expected) in iterator.clone().zip(tuple_context_iterator) {
+            for (entry, mut expected) in iterator.clone().zip(tuple_context_iterator) {
                 match entry {
                     StarLikeExpression::NamedExpression(e) => {
                         let t = self
-                            .infer_named_expression_with_context(
-                                e,
-                                &mut ResultContext::new_known(expected),
-                            )
+                            .infer_named_expression_with_context(e, &mut expected)
                             .as_type(self.i_s);
                         gatherer.add(t)
                     }
                     StarLikeExpression::Expression(e) => {
                         let t = self
-                            .infer_expression_with_context(
-                                e,
-                                &mut ResultContext::new_known(expected),
-                            )
+                            .infer_expression_with_context(e, &mut expected)
                             .as_type(self.i_s);
                         gatherer.add(t)
                     }

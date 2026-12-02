@@ -2023,3 +2023,14 @@ takes_rev_of_literals(("a", "b", "c"))
 def x(t: type[None]):
     t(1)  # E: Too many arguments
     t()
+
+[case none_return_check_with_assert_type]
+# From GH #693
+from typing import assert_type
+
+def g() -> None: ...
+
+assert_type(g(), None), type(None)
+
+x = 1, g()  # E: "g" does not return a value (it only ever returns None)
+y = (1, g())  # E: "g" does not return a value (it only ever returns None)
