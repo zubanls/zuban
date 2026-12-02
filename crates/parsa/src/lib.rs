@@ -721,6 +721,16 @@ macro_rules! __parse_soft_keywords {
 }
 
 #[macro_export]
+macro_rules! __name_in_soft_keywords {
+    ($wanted_name:ident, $($terminal:ident : $($string:literal)|+)*) => {{
+        $(
+            $($wanted_name == $string || )+
+        )*
+        false
+    }};
+}
+
+#[macro_export]
 macro_rules! create_grammar {
     (static $grammar:ident, struct $Grammar:ident, struct $Tree:ident,
      struct $Node:ident, enum $NodeType:ident, enum $NonterminalType:ident,
@@ -752,8 +762,9 @@ macro_rules! create_grammar {
                 self.internal_grammar.keywords.keywords.keys().cloned()
             }
 
-            fn keywords_contain(&self, keyword: &str) -> bool {
+            fn hard_keywords_contain(&self, keyword: &str) -> bool {
                 self.internal_grammar.keywords.keywords.get(keyword).is_some()
+                    && !$crate::__name_in_soft_keywords!(keyword, $($soft_keywords)*)
             }
 
             pub fn parse(&self, code: Box<str>) -> $Tree {

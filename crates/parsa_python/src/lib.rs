@@ -459,8 +459,8 @@ pub fn parse(code: Box<str>) -> PyTree {
     PYTHON_GRAMMAR.parse(code.into())
 }
 
-pub fn keywords_contain(keyword: &str) -> bool {
-    PYTHON_GRAMMAR.keywords_contain(keyword)
+pub fn hard_keywords_contain(keyword: &str) -> bool {
+    PYTHON_GRAMMAR.hard_keywords_contain(keyword)
 }
 
 #[cfg(test)]

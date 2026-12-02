@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use parsa_python_cst::{
-    AtomContent, CodeIndex, Name, StarLikeExpression, StarLikeExpressionIterator, keywords_contain,
+    AtomContent, CodeIndex, Name, StarLikeExpression, StarLikeExpressionIterator,
+    hard_keywords_contain,
 };
 
 use crate::{
@@ -483,7 +484,7 @@ fn add_named_tuple_param(
                 field_name: name_str.into(),
             },
         );
-    } else if keywords_contain(name_str) {
+    } else if hard_keywords_contain(name_str) {
         add_and_change(IssueKind::FunctionalNamedTupleNameUsedAKeyword {
             name: named_tuple,
             field_name: name_str.into(),

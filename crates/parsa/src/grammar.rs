@@ -89,7 +89,7 @@ pub struct Grammar<T> {
     automatons: Automatons,
     pub keywords: Keywords,
     #[allow(unused)]
-    soft_keywords: SoftKeywords,
+    pub(crate) soft_keywords: SoftKeywords,
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -276,3 +276,13 @@ class E[U: (str, bytes)](D[U]): ...
 C("")
 D("")
 E("")
+
+[case namedtuple_with_soft_keyword]
+# From GH #696
+import collections
+
+Foo = collections.namedtuple("Foo", ["type"])
+type Bar = int | None
+
+foo = Foo(type=1)
+print(foo.type)
