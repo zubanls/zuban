@@ -867,6 +867,9 @@ pub fn execute_tuple_class<'db>(
     result_context: &mut ResultContext,
     on_type_error: OnTypeError,
 ) -> Inferred {
+    if args.iter(i_s.mode).next().is_none() {
+        return Inferred::from_type(Type::Tuple(Tuple::new_fixed_length([].into())));
+    }
     let tup_cls = i_s
         .db
         .python_state

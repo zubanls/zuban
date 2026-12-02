@@ -518,12 +518,16 @@ from typing import assert_type
 
 X = frozenset([1])
 
-#def f1() -> None:
-#    for name, second in [('x', X), ('y', frozenset())]:
-#        assert_type(name, str)
-#        assert_type(second, frozenset[int])
+def f1() -> None:
+    for name, second in [('x', X), ('y', frozenset())]:
+        assert_type(name, str)
+        assert_type(second, frozenset[int])
 
 def f2() -> None:
     for name, second in ('x', X), ('y', frozenset()):
         assert_type(name, str)
         assert_type(second, frozenset[int])
+
+[case empty_tuple_call_should_not_need_type_annotation]
+x1 = (1, tuple())
+x2 = [(1, tuple())]
