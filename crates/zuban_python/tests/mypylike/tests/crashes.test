@@ -199,3 +199,22 @@ def check_other(a: Time[DateTime], t: Time, d: DateTime):
     d1: DateTime = d
     d2: DateTime = t
     x: DateTime = a
+
+[case avoid_crash_with_global_and_inferred_functions]
+# From GH #697
+def g():
+    global paste  # type: ignore
+    x, paste = f()
+
+
+def f():
+    class C:
+        def __call__(self, *args, **kwargs):
+            raise Exception()
+
+    def paste_qt():
+        return ''
+
+    return zz, paste_qt  # type: ignore
+
+    return C(), C()  # type: ignore
