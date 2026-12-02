@@ -190,21 +190,18 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
         }
         let node = self.as_node();
         reference.set_point(Point::new_calculating());
-        if self.has_trivial_body(i_s) {
-            // Trivial bodies should typically not be inferred, because they tend to be stubs,
-            // overwritten or just used in ways a type checker cannot understand.
-            reference.set_point(Point::new_uncalculated());
-            return Inferred::new_any(AnyCause::Unannotated);
-        }
         let body_node_ref = NodeRef::new(self.file, node.body().index());
         let body_node_ref_point = body_node_ref.point();
         if body_node_ref_point.calculating() {
             // This would also recurse, because we are already calculating the function's results
             return Inferred::new_any_from_error();
         }
-        let _indent = debug_indent();
-        debug!("Ensure cached untyped return for func {}", self.name());
         if !body_node_ref_point.calculated() {
+            debug!(
+                "Ensure calculated function body for untyped return for func {}",
+                self.name()
+            );
+            let _indent = debug_indent();
             FLOW_ANALYSIS.with_new_empty_and_delay_further(i_s.db, || {
                 let result = self
                     .node_ref
@@ -215,7 +212,14 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
             })
         }
 
+        if self.has_trivial_body(i_s) {
+            // Trivial bodies should typically not be inferred, because they tend to be stubs,
+            // overwritten or just used in ways a type checker cannot understand.
+            reference.set_point(Point::new_uncalculated());
+            return Inferred::new_any(AnyCause::Unannotated);
+        }
         debug!("Checking cached untyped return for func {}", self.name());
+        let _indent = debug_indent();
         let inference = self.node_ref.file.inference(inner_i_s);
         let mut generator = InferredTypeGatherer::default();
         let mut result = InferredTypeGatherer::default();
