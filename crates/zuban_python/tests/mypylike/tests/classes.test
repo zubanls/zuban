@@ -3115,3 +3115,21 @@ assert_type(Swapped[str, int]("", 0), Swapped[str, int])  # E: Argument 1 to "Sw
                                                           # E: Argument 2 to "Swapped" has incompatible type "int"; expected "str"
 assert_type(Swapped[str, int](0, ""), Swapped[str, int])
 assert_type(Swapped(0, ""), Swapped[str, int])
+
+[case multiply_with_invalid_self_types_error_code]
+# flags: --show-error-codes
+# From GH #695
+from typing import Generic, TypeVar, overload
+
+T = TypeVar("T")
+
+class Box(Generic[T]):
+    @overload
+    def __mul__(self: "Box[int]", other: int, /) -> "Box[int]": ...
+    @overload
+    def __mul__(self: "Box[float]", other: float, /) -> "Box[float]": ...
+    def __mul__(self, other: object, /) -> object: ...
+
+def f(b: Box[str]) -> None:
+    # This is the error code that is also used with Mypy.
+    b * 3  # E: Invalid self argument "type[Box[str]]" to attribute function "__mul__" with type "Callable[[Box[int], int], Box[int]]"  [operator]

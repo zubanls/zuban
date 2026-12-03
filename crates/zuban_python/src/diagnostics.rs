@@ -259,6 +259,7 @@ pub(crate) enum IssueKind {
     NestedConcatenate,
     ConcatenateLastParamNeedsToBeParamSpec,
     InvalidSelfArgument { argument_type: Box<str>, function_name: Box<str>, callable: Box<str> },
+    InvalidSelfArgumentForOperator { argument_type: Box<str>, function_name: Box<str>, callable: Box<str> },
     NotAcceptingSelfArgument { function_name: Box<str>, callable: Box<str> },
     SelfTypeInMetaclass,
     SelfTypeInTypeAliasTarget,
@@ -584,6 +585,7 @@ impl IssueKind {
             | UnsupportedIn { .. }
             | UnsupportedOperandForUnary { .. }
             | NotCallable { .. }
+            | InvalidSelfArgumentForOperator { .. }
             | UnknownFunctionNotCallable => "operator",
             TypeArgumentIssue { .. } | MissingTypeArguments { .. } => "type-arg",
             ModuleNotFound { module_name } => {
@@ -1630,7 +1632,8 @@ impl<'db> Diagnostic<'db> {
                 "Nested Concatenates are invalid".to_string(),
             ConcatenateLastParamNeedsToBeParamSpec =>
                 "The last parameter to Concatenate needs to be a ParamSpec".to_string(),
-            InvalidSelfArgument{argument_type, function_name, callable} => format!(
+            InvalidSelfArgument { argument_type, function_name, callable }
+            | InvalidSelfArgumentForOperator { argument_type, function_name, callable } => format!(
                 "Invalid self argument \"{argument_type}\" to attribute function \"{function_name}\" with type \"{callable}\""
             ),
             NotAcceptingSelfArgument { function_name, callable } => format!(

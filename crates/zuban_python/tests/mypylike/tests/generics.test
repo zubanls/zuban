@@ -869,7 +869,7 @@ reveal_type(x_any.foo())  # N: Revealed type is "Any"
 reveal_type(x_int.foo(1))  # N: Revealed type is "int"
 x_str.foo(1)  # E: Too many arguments for "foo" of "X"
 
-x_bytes.foo()  # E: Invalid self argument "type[X[bytes]]" to class attribute function "foo" with type "Callable[[X[int]], T]"
+x_bytes.foo()  # E: Invalid self argument "type[X[bytes]]" to attribute function "foo" with type "Callable[[X[int]], T]"
 
 [case type_var_restriction_subtyping]
 # flags: --disallow-redefinition

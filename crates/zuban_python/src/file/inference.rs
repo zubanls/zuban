@@ -3146,12 +3146,31 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         let mut had_error = false;
         let i_s = self.i_s;
         let result = Inferred::gather_simplified_union(i_s, |add_to_union| {
+            let add_operator_issue = |issue| {
+                if let IssueKind::InvalidSelfArgument {
+                    argument_type,
+                    function_name,
+                    callable,
+                } = issue
+                {
+                    from.add_issue(
+                        i_s,
+                        IssueKind::InvalidSelfArgumentForOperator {
+                            argument_type,
+                            function_name,
+                            callable,
+                        },
+                    )
+                } else {
+                    from.add_issue(i_s, issue)
+                }
+            };
             left.run_after_lookup_on_each_union_member(
                 i_s,
                 from.file,
                 op_infos.magic_method,
                 LookupKind::OnlyType,
-                &|issue| from.add_issue(i_s, issue),
+                &add_operator_issue,
                 &mut |l_type, lookup_result| {
                     if op_infos.operand == "%"
                         && l_type.is_allowed_as_literal_string(false)
@@ -3200,7 +3219,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                                 instance = r_class.class(i_s.db).instance();
                                 let l = instance.lookup_with_details(
                                     i_s,
-                                    |issue| from.add_issue(i_s, issue),
+                                    add_operator_issue,
                                     op_infos.reverse_magic_method,
                                     LookupKind::OnlyType,
                                 );
@@ -3215,7 +3234,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                                         op_infos.reverse_magic_method,
                                         LookupKind::OnlyType,
                                         result_context,
-                                        &|issue| from.add_issue(i_s, issue),
+                                        &add_operator_issue,
                                         &|_| {},
                                     )
                                     .into_maybe_inferred(),

@@ -313,20 +313,32 @@ impl<'db: 'slf, 'slf> Inferred {
                                                 &o.functions,
                                                 Some(attribute_class),
                                             );
-                                            let t = IssueKind::InvalidClassMethodFirstArgument {
-                                                argument_type: Type::Type(Arc::new(instance))
-                                                    .format_short(i_s.db),
-                                                function_name: Box::from(overload.name(i_s.db)),
-                                                // Mypy just picks the first function.
-                                                callable: o
-                                                    .functions
-                                                    .iter_functions()
-                                                    .next()
-                                                    .unwrap()
-                                                    .format(&FormatData::new_short(i_s.db))
-                                                    .into(),
-                                            };
-                                            add_issue(t);
+                                            let argument_type =
+                                                Type::Type(Arc::new(instance)).format_short(i_s.db);
+                                            let function_name = Box::from(overload.name(i_s.db));
+                                            // Mypy just picks the first function.
+                                            let callable = o
+                                                .functions
+                                                .iter_functions()
+                                                .next()
+                                                .unwrap()
+                                                .format(&FormatData::new_short(i_s.db))
+                                                .into();
+                                            if matches!(kind, FunctionKind::Classmethod { .. }) {
+                                                add_issue(
+                                                    IssueKind::InvalidClassMethodFirstArgument {
+                                                        argument_type,
+                                                        function_name,
+                                                        callable,
+                                                    },
+                                                );
+                                            } else {
+                                                add_issue(IssueKind::InvalidSelfArgument {
+                                                    argument_type,
+                                                    function_name,
+                                                    callable,
+                                                });
+                                            }
                                             return Some((Self::new_any_from_error(), attr_kind));
                                         }
                                         1 => {
