@@ -3133,3 +3133,40 @@ class Box(Generic[T]):
 def f(b: Box[str]) -> None:
     # This is the error code that is also used with Mypy.
     b * 3  # E: Invalid self argument "type[Box[str]]" to attribute function "__mul__" with type "Callable[[Box[int], int], Box[int]]"  [operator]
+
+[case contains_with_invalid_self_types_error_code]
+# flags: --show-error-codes
+# From GH #695
+from typing import Generic, TypeVar, overload
+
+T = TypeVar("T")
+
+class Box(Generic[T]):
+    @overload
+    def __contains__(self: "Box[int]", other: int, /) -> "Box[int]": ...
+    @overload
+    def __contains__(self: "Box[float]", other: float, /) -> "Box[float]": ...
+    def __contains__(self, other: object, /) -> object: ...
+
+def f(b: Box[str]) -> None:
+    # This is the error code that is also used with Mypy.
+    3 in b  # E: Invalid self argument "type[Box[str]]" to attribute function "__contains__" with type "Callable[[Box[int], int], Box[int]]"  [operator]
+
+[case contains_overload_error_code]
+# flags: --show-error-codes
+# From GH #695
+from typing import overload
+
+class C:
+    @overload
+    def __contains__(self, key: int, /) -> bool: ...
+    @overload
+    def __contains__(self, key: str, /) -> bool: ...
+    def __contains__(self, key: object, /) -> bool:
+        return True
+
+def f(c: C) -> None:
+    1.5 in c  # E: No overload variant of "__contains__" of "C" matches argument type "float"  [operator] \
+              # N: Possible overload variants: \
+              # N:     def __contains__(self, int, /) -> bool \
+              # N:     def __contains__(self, str, /) -> bool
