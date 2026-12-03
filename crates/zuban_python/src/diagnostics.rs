@@ -114,6 +114,7 @@ pub(crate) enum IssueKind {
     UnsupportedLeftOperand { operand: Box<str>, left: Box<str> },
     UnsupportedIn { right: Box<str> },
     UnsupportedOperandForUnary { operand: &'static str, got: Box<str>},
+    IndirectOperatorIssue { message: Box<str>, notes: Box<[String]> },
     InvalidGetItem { actual: Box<str>, type_: Box<str>, expected: Box<str> },
     UnsupportedSetItemTarget(Box<str>),
     InvalidSetItemTarget { got: Box<str>, expected: Box<str> },
@@ -584,6 +585,7 @@ impl IssueKind {
             | UnsupportedIn { .. }
             | UnsupportedOperandForUnary { .. }
             | NotCallable { .. }
+            | IndirectOperatorIssue { .. }
             | UnknownFunctionNotCallable => "operator",
             TypeArgumentIssue { .. } | MissingTypeArguments { .. } => "type-arg",
             ModuleNotFound { module_name } => {
@@ -632,6 +634,7 @@ impl IssueKind {
             | MetaclassConflict => "metaclass",
             UntypedDecorator { .. } => "untyped-decorator",
             ExplicitOverrideFlagRequiresOverride { .. } => "explicit-override",
+            InvalidAssertType { .. } => "assert-type",
 
             TypedDictNameMismatch { .. } | NamedTupleFirstArgumentMismatch { .. } => "name-match",
             TypedDictMissingKeys { .. }
@@ -1137,6 +1140,12 @@ impl<'db> Diagnostic<'db> {
             UnsupportedOperandForUnary{operand, got} => {
                 format!("Unsupported operand type for {operand} ({got:?})")
             }
+            IndirectOperatorIssue { message, notes } => {
+                for note in notes {
+                    additional_notes.push(note.clone());
+                }
+                message.to_string()
+            },
             InvalidGetItem{actual, type_, expected} => format!(
                 "Invalid index type {actual:?} for {type_:?}; expected type {expected:?}",
             ),
@@ -1629,7 +1638,7 @@ impl<'db> Diagnostic<'db> {
                 "Nested Concatenates are invalid".to_string(),
             ConcatenateLastParamNeedsToBeParamSpec =>
                 "The last parameter to Concatenate needs to be a ParamSpec".to_string(),
-            InvalidSelfArgument{argument_type, function_name, callable} => format!(
+            InvalidSelfArgument { argument_type, function_name, callable } => format!(
                 "Invalid self argument \"{argument_type}\" to attribute function \"{function_name}\" with type \"{callable}\""
             ),
             NotAcceptingSelfArgument { function_name, callable } => format!(

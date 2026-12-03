@@ -13,6 +13,7 @@ use super::{
 use crate::{
     arguments::{InferredArg, KnownArgs, KnownArgsWithCustomAddIssue, NoArgs, SimpleArgs},
     database::RunCause,
+    diagnostics::Diagnostic,
     file::{
         ContainerKind, OtherDefinitionIterator, StarImportResolutionKind,
         flow_analysis::RedefinitionResult,
@@ -2922,19 +2923,23 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
     ) -> Inferred {
         let mut had_union_member_passing = false;
         let i_s = self.i_s;
+        let add_operator_issue = |issue| add_operator_issue(i_s, from, issue);
         right_inf.run_after_lookup_on_each_union_member(
             i_s,
             from.file,
             "__contains__",
             LookupKind::OnlyType,
-            &|issue| from.add_issue(i_s, issue),
+            &|issue| add_operator_issue(issue),
             &mut |r_type, lookup_result| {
                 if let Some(method) = lookup_result.lookup.into_maybe_inferred() {
                     for l_type in left_inf.as_cow_type(i_s).iter_with_unpacked_unions(i_s.db) {
                         let had_local_error = Cell::new(false);
                         method.execute_with_details(
                             i_s,
-                            &KnownArgs::new(&Inferred::from_type(l_type.clone()), from),
+                            &KnownArgsWithCustomAddIssue::new(
+                                &Inferred::from_type(l_type.clone()),
+                                &|issue| add_operator_issue(issue),
+                            ),
                             &mut ResultContext::ValueExpected,
                             OnTypeError::new(&|_, _, _, _| {
                                 had_local_error.set(true);
@@ -2953,7 +2958,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                                 "__iter__",
                                 LookupKind::OnlyType,
                                 &mut ResultContext::ValueExpected,
-                                &|issue| from.add_issue(i_s, issue),
+                                &|issue| add_operator_issue(issue),
                                 &|_| {
                                     let right = right_inf.format_short(i_s);
                                     from.add_issue(i_s, IssueKind::UnsupportedIn { right });
@@ -3146,12 +3151,13 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         let mut had_error = false;
         let i_s = self.i_s;
         let result = Inferred::gather_simplified_union(i_s, |add_to_union| {
+            let add_operator_issue = |issue| add_operator_issue(i_s, from, issue);
             left.run_after_lookup_on_each_union_member(
                 i_s,
                 from.file,
                 op_infos.magic_method,
                 LookupKind::OnlyType,
-                &|issue| from.add_issue(i_s, issue),
+                &add_operator_issue,
                 &mut |l_type, lookup_result| {
                     if op_infos.operand == "%"
                         && l_type.is_allowed_as_literal_string(false)
@@ -3200,7 +3206,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                                 instance = r_class.class(i_s.db).instance();
                                 let l = instance.lookup_with_details(
                                     i_s,
-                                    |issue| from.add_issue(i_s, issue),
+                                    add_operator_issue,
                                     op_infos.reverse_magic_method,
                                     LookupKind::OnlyType,
                                 );
@@ -3215,7 +3221,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                                         op_infos.reverse_magic_method,
                                         LookupKind::OnlyType,
                                         result_context,
-                                        &|issue| from.add_issue(i_s, issue),
+                                        &add_operator_issue,
                                         &|_| {},
                                     )
                                     .into_maybe_inferred(),
@@ -4871,6 +4877,19 @@ enum ProcessedStrings<'db> {
     LiteralString,
     WithFStringVariables,
     Inferred(Inferred),
+}
+
+fn add_operator_issue(i_s: &InferenceState, from: NodeRef, issue: IssueKind) -> bool {
+    let issue = Issue::from_node_index(&from.file.tree, from.node_index, issue, false);
+    let mut notes = vec![];
+    let message = Diagnostic::new(i_s.db, from.file, &issue).message_with_notes(&mut notes);
+    from.add_issue(
+        i_s,
+        IssueKind::IndirectOperatorIssue {
+            message: message.into_boxed_str(),
+            notes: notes.into(),
+        },
+    )
 }
 
 pub fn instantiate_except(i_s: &InferenceState, t: &Type) -> Type {
