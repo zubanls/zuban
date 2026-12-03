@@ -23,12 +23,8 @@ pub(crate) struct CustomBehavior {
 }
 
 impl PartialEq for CustomBehavior {
-    fn eq(&self, _: &Self) -> bool {
-        // For now these simply don't match, I'm not sure it's important that they ever do.
-        // PartialEq is implemented more as a "quickly check if the types are exactly the same,
-        // otherwise simply fall back to normal type matching behavior, which is much more complex
-        // anyways".
-        false
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::fn_addr_eq(self.callback, other.callback) && self.kind == other.kind
     }
 }
 

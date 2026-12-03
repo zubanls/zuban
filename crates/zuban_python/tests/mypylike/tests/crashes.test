@@ -218,3 +218,9 @@ def f():
     return zz, paste_qt  # type: ignore
 
     return C(), C()  # type: ignore
+
+[case avoid_crash_with_dataclasses_replace]
+# From GH #699
+from dataclasses import replace
+
+list(replace)  # type: ignore
