@@ -2034,3 +2034,11 @@ assert_type(g(), None), type(None)
 
 x = 1, g()  # E: "g" does not return a value (it only ever returns None)
 y = (1, g())  # E: "g" does not return a value (it only ever returns None)
+
+[case assert_type_error_code]
+# flags: --show-error-codes
+# From GH #695
+from typing_extensions import assert_type
+
+x = 1
+assert_type(x, str)  # E: Expression is of type "int", not "str"  [assert-type]

@@ -632,6 +632,7 @@ impl IssueKind {
             | MetaclassConflict => "metaclass",
             UntypedDecorator { .. } => "untyped-decorator",
             ExplicitOverrideFlagRequiresOverride { .. } => "explicit-override",
+            InvalidAssertType { .. } => "assert-type",
 
             TypedDictNameMismatch { .. } | NamedTupleFirstArgumentMismatch { .. } => "name-match",
             TypedDictMissingKeys { .. }
