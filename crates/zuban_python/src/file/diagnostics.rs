@@ -1520,6 +1520,7 @@ impl Inference<'_, '_, '_> {
     }
 
     pub(crate) fn ensure_calculated_function_body(&self, function: Function) -> Result<(), ()> {
+        let function = function.with_parent_class_if_unset(self.i_s.db);
         let func_node = function.as_node();
         let (name_def, _, params, _, body) = func_node.unpack();
         let body_ref = NodeRef::new(self.file, body.index());

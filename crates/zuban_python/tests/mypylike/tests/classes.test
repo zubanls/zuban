@@ -3115,3 +3115,28 @@ assert_type(Swapped[str, int]("", 0), Swapped[str, int])  # E: Argument 1 to "Sw
                                                           # E: Argument 2 to "Swapped" has incompatible type "int"; expected "str"
 assert_type(Swapped[str, int](0, ""), Swapped[str, int])
 assert_type(Swapped(0, ""), Swapped[str, int])
+
+[case untyped_method_called_directly_in_class_body]
+# From GH #700
+# flags: --mode default
+class C:
+    def m(self):
+        self.a += 1  # E: "Self" has no attribute "a"
+
+    _ = m()  # E: Missing positional argument "self" in call to "m"
+
+    def ret(self):
+        self.x = 1
+        return self.x
+
+    _r = ret()  # E: Missing positional argument "self" in call to "ret"
+reveal_type(C._r)  # N: Revealed type is "int"
+
+[case untyped_method_called_directly_in_class_body_mypy_compatible]
+# From GH #700
+# flags: --mode mypy --check-untyped-defs
+class C:
+    def m(self):
+        self.a += 1  # E: "Self" has no attribute "a"
+
+    _ = m()  # E: Missing positional argument "self" in call to "m"

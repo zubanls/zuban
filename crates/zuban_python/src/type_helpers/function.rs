@@ -78,6 +78,14 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
         }
     }
 
+    pub(crate) fn with_parent_class_if_unset(&self, db: &'db Database) -> Self {
+        if self.class.is_some() {
+            *self
+        } else {
+            Self::new_with_unknown_parent(db, *self.node_ref)
+        }
+    }
+
     pub fn generator_return(&self, i_s: &InferenceState) -> Option<GeneratorType> {
         self.return_annotation().and_then(|return_annotation| {
             let return_type = self
@@ -176,9 +184,10 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
     }
 
     fn ensure_cached_untyped_return(&self, i_s: &InferenceState) -> Inferred {
+        let func = self.with_parent_class_if_unset(i_s.db);
         let had_error = &Cell::new(false);
         let inner_i_s = &i_s
-            .with_func_context(self)
+            .with_func_context(&func)
             .with_mode(Mode::AvoidErrors { had_error });
         let reference = self.unannotated_return_reference();
         let p = reference.point();
@@ -207,12 +216,12 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
                     .node_ref
                     .file
                     .inference(&InferenceState::new(i_s.db, self.node_ref.file))
-                    .ensure_calculated_function_body(*self);
+                    .ensure_calculated_function_body(func);
                 debug_assert!(result.is_ok());
             })
         }
 
-        if self.has_trivial_body(i_s) {
+        if func.has_trivial_body(inner_i_s) {
             // Trivial bodies should typically not be inferred, because they tend to be stubs,
             // overwritten or just used in ways a type checker cannot understand.
             reference.set_point(Point::new_uncalculated());
@@ -257,7 +266,7 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
         let mut result = result.into_inferred_if_not_never(inner_i_s);
         if let Some(result) = &mut result {
             let t = result.as_cow_type(i_s);
-            if matches!(t.as_ref(), Type::None) && self.class.is_some() {
+            if matches!(t.as_ref(), Type::None) && func.class.is_some() {
                 // When an untyped method returns None, it typically means that a subclass will
                 // return None | Any.
                 *result = Inferred::from_type(Type::ERROR.union(Type::None))
@@ -295,7 +304,7 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
         let mut result = result
             .unwrap_or_else(|| {
                 if body_node_ref.point().specific() == Specific::FunctionEndIsUnreachable {
-                    if self.class.is_some() {
+                    if func.class.is_some() {
                         // Untyped methods may be overwritten in subclasses, it is very common to
                         // return raise NotImplemented in some super classes.
                         Inferred::new_any_from_error()
@@ -331,16 +340,17 @@ impl<'db: 'a + 'class, 'a, 'class> Function<'a, 'class> {
     }
 
     pub(crate) fn ensure_body_diagnostics(&self, db: &Database) -> Result<(), ()> {
-        let i_s = if let Some(cls) = &self.class {
+        let func = self.with_parent_class_if_unset(db);
+        let i_s = if let Some(cls) = &func.class {
             InferenceState::from_class(db, cls)
         } else {
-            InferenceState::new(db, self.node_ref.file)
+            InferenceState::new(db, func.node_ref.file)
         };
-        self.cache_func_from_diagnostics(&i_s);
-        self.node_ref
+        func.cache_func_from_diagnostics(&i_s);
+        func.node_ref
             .file
-            .inference(&InferenceState::new(i_s.db, self.node_ref.file))
-            .ensure_calculated_function_body(*self)
+            .inference(&InferenceState::new(i_s.db, func.node_ref.file))
+            .ensure_calculated_function_body(func)
     }
 
     pub fn ensure_checked_untyped_function_for_heuristics(&self, db: &Database) {
