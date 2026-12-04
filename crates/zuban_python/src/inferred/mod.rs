@@ -11,8 +11,9 @@ use vfs::FileIndex;
 
 use crate::{
     arguments::{CombinedArgs, KnownArgs},
+    database::ParentScope,
     file::{
-        ANNOTATION_TO_EXPR_DIFFERENCE, FLOW_ANALYSIS, maybe_saved_annotation,
+        ANNOTATION_TO_EXPR_DIFFERENCE, FLOW_ANALYSIS, func_parent_scope, maybe_saved_annotation,
         on_argument_type_error, should_add_deprecated, use_cached_annotation_or_type_comment,
     },
     getitem::SliceType,
@@ -1077,7 +1078,25 @@ impl<'db: 'slf, 'slf> Inferred {
                         let specific = point.specific();
                         match specific {
                             Specific::Function => {
-                                return Function::new(node_ref, None).execute(
+                                return Function::new(
+                                    node_ref,
+                                    i_s.in_class_scope()
+                                        .filter(|class| {
+                                            let n = node_ref.expect_function().name_def();
+                                            node_ref.file_index() == class.file.file_index
+                                                && matches!(
+                                                    func_parent_scope(
+                                                        &node_ref.file.tree,
+                                                        &node_ref.file.points,
+                                                        node_ref.node_index,
+                                                    ),
+                                                    ParentScope::Class(c)
+                                                    if c == class.node_index
+                                                )
+                                        })
+                                        .copied(),
+                                )
+                                .execute(
                                     i_s,
                                     args,
                                     result_context,
