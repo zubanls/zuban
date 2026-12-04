@@ -224,3 +224,11 @@ def f():
 from dataclasses import replace
 
 list(replace)  # type: ignore
+
+[case avoid_crash_for_method_call_in_class_body]
+# From GH #700
+class C:
+    def m(self):
+        self.a += 1  # type: ignore
+
+    _ = m()  # E: Missing positional argument "self" in call to "m" of "C"

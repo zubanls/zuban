@@ -3170,3 +3170,13 @@ def f(c: C) -> None:
               # N: Possible overload variants: \
               # N:     def __contains__(self, int, /) -> bool \
               # N:     def __contains__(self, str, /) -> bool
+
+[case class_invalid_argument_to_function_from_the_outside]
+def field1(x: int) -> int: ...
+class C:
+    field0 = field1("")  # E: Argument 1 to "field1" has incompatible type "str"; expected "int"
+
+def nested() -> None:
+    def field2(x: int) -> int: ...
+    class D:
+        field1 = field2("")  # E: Argument 1 to "field2" has incompatible type "str"; expected "int"
