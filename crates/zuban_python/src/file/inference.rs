@@ -3994,10 +3994,11 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                     // this point is probably just inferred to know its context (which is not
                     // known, because this is going to be the definition).
                     let had_issue = Cell::new(false);
-                    let lookup = self
-                        .i_s
-                        .current_class()
-                        .unwrap()
+                    let Some(cls) = self.i_s.current_class() else {
+                        recoverable_error!("Missing current class while inferring targets");
+                        return None;
+                    };
+                    let lookup = cls
                         .instance()
                         .lookup(
                             self.i_s,
