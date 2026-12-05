@@ -1416,7 +1416,7 @@ impl Database {
     }
 
     fn handle_invalidation(&mut self, invalidation_result: InvalidationResult) {
-        if invalidation_result == InvalidationResult::InvalidatedDb {
+        if invalidation_result == InvalidationResult::NeedsDbInvalidation {
             self.invalidate_db();
         }
     }

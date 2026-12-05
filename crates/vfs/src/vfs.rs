@@ -258,16 +258,16 @@ impl<F: VfsFile> Vfs<F> {
                         maybe_from_outside_of_in_memory_files,
                     });
             }
-            return InvalidationResult::InvalidatedDb;
+            return InvalidationResult::NeedsDbInvalidation;
         };
         for invalid_index in invalidations {
             if self.invalidate_file_by_index(
                 original_file_index,
                 invalid_index,
                 maybe_from_outside_of_in_memory_files,
-            ) == InvalidationResult::InvalidatedDb
+            ) == InvalidationResult::NeedsDbInvalidation
             {
-                return InvalidationResult::InvalidatedDb;
+                return InvalidationResult::NeedsDbInvalidation;
             }
         }
         InvalidationResult::InvalidatedFiles
@@ -296,9 +296,9 @@ impl<F: VfsFile> Vfs<F> {
             original_file_index,
             new_invalidations,
             maybe_from_outside_of_in_memory_files,
-        ) == InvalidationResult::InvalidatedDb
+        ) == InvalidationResult::NeedsDbInvalidation
         {
-            return InvalidationResult::InvalidatedDb;
+            return InvalidationResult::NeedsDbInvalidation;
         }
         let file = self.file_state(invalid_index);
         if self.in_memory_files.contains_key(&file.path) {
@@ -472,7 +472,7 @@ impl<F: VfsFile> Vfs<F> {
                 file_entry,
                 path,
                 file,
-                result == InvalidationResult::InvalidatedDb,
+                result == InvalidationResult::NeedsDbInvalidation,
             ));
             self.files.set(file_index.0 as usize, new_file_state);
             if std::cfg!(debug_assertions) {
@@ -766,17 +766,20 @@ impl<F: VfsFile> Vfs<F> {
         let unload_len = all_unloads.len();
         if invalidates_db {
             tracing::debug!("caused an invalidated db");
-            return InvalidationResult::InvalidatedDb;
+            return InvalidationResult::NeedsDbInvalidation;
         }
         for inv in all_unloads.into_iter() {
-            if self.invalidate_and_unload_file(inv, true) == InvalidationResult::InvalidatedDb {
+            if self.invalidate_and_unload_file(inv, true) == InvalidationResult::NeedsDbInvalidation
+            {
                 tracing::debug!("caused an invalidated db");
-                return InvalidationResult::InvalidatedDb;
+                return InvalidationResult::NeedsDbInvalidation;
             }
         }
         for inv in all_invalidations.into_iter() {
-            if self.invalidate_file_by_index(None, inv, true) == InvalidationResult::InvalidatedDb {
-                return InvalidationResult::InvalidatedDb;
+            if self.invalidate_file_by_index(None, inv, true)
+                == InvalidationResult::NeedsDbInvalidation
+            {
+                return InvalidationResult::NeedsDbInvalidation;
             }
         }
         // After invalidating in memory files (especially it they are within unloaded directories need
@@ -937,7 +940,7 @@ impl<F: VfsFile> Vfs<F> {
 #[derive(PartialEq)]
 pub enum InvalidationResult {
     InvalidatedFiles,
-    InvalidatedDb,
+    NeedsDbInvalidation,
 }
 
 impl BitOrAssign for InvalidationResult {
