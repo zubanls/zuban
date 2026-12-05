@@ -1082,7 +1082,6 @@ impl<'db: 'slf, 'slf> Inferred {
                                     node_ref,
                                     i_s.in_class_scope()
                                         .filter(|class| {
-                                            let n = node_ref.expect_function().name_def();
                                             node_ref.file_index() == class.file.file_index
                                                 && matches!(
                                                     func_parent_scope(
