@@ -232,3 +232,44 @@ class C:
         self.a += 1  # type: ignore
 
     _ = m()  # E: Missing positional argument "self" in call to "m" of "C"
+
+[case numpy_incremental_syntax_error_then_fix]
+# From GH #705
+# flags: --check-untyped-defs --exclude __init__\.pyi$
+[file numpy/__init__.pyi]
+from typing import Generic, TypeVar, overload
+from numpy.multiarray import asarray, dot
+_ShapeT_co = TypeVar("_ShapeT_co")
+_DTypeT_co = TypeVar("_DTypeT_co", bound=dtype)
+_ScalarT_co = TypeVar("_ScalarT_co")
+_NBitT = TypeVar("_NBitT")
+class dtype(Generic[_ScalarT_co]):
+    pass
+class ndarray(Generic[_ShapeT_co, _DTypeT_co]):
+    @property
+    def shape(self): ...
+    @shape.setter
+    def shape(self, value): ...
+    def var(self) -> ndarray[_ShapeT_co, dtype[int]]: ...
+
+[file numpy/multiarray.pyi]
+from typing import Any, overload
+import numpy as np
+def normalize_axis_index() -> int: ...
+def dot(a) -> Any: ...
+def asarray[ShapeT, DTypeT: np.dtype](a: np.ndarray[ShapeT, DTypeT]) -> np.ndarray[ShapeT, DTypeT]: ...
+def tensordot(a):
+    b = asarray(a)
+    as_ = b.shape
+    dot(b)
+
+[file numpy/multiarray.pyi.2]
+from typing import Any, overload
+import numpy as np
+def normalize_axis_index() -> : ...  # E: Invalid syntax
+def dot(a) -> Any: ...
+def asarray[ShapeT, DTypeT: np.dtype](a: np.ndarray[ShapeT, DTypeT]) -> np.ndarray[ShapeT, DTypeT]: ...
+def tensordot(a):
+    b = asarray(a)
+    as_ = b.shape
+    dot(b)
