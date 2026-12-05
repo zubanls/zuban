@@ -255,6 +255,7 @@ impl vfs::VfsFile for PythonFile {
         );
         self.points.invalidate_references_to(file_index);
         self.issues.invalidate_non_name_binder_issues();
+        self.delayed_diagnostics.get_mut().unwrap().clear();
         if let Some(cache) = self.stub_cache.as_mut() {
             *cache = StubCache::default();
         }
