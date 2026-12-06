@@ -134,6 +134,10 @@ jobs:
       - name: "Test wheel (container)"
         if: matrix.t.test == 'container'
         run: |
+          docker pull ${{ matrix.t.docker_options }} ${{ matrix.t.image }}
+          docker image inspect ${{ matrix.t.image }} \
+            --format '{{.Os}}/{{.Architecture}} {{.Variant}}'
+
           docker run --rm \
             -v ${{ github.workspace }}:/workspace \
             -w /workspace ${{ matrix.t.docker_options }} \
