@@ -4579,7 +4579,7 @@ impl<'file> Inference<'_, 'file, '_> {
                     },
                 );
                 match matching {
-                    OverloadResult::Single(c) => {
+                    OverloadResult::Single { callable: c, .. } => {
                         self.check_type_guard_callable(simple_args, args, c.content, None)
                     }
                     OverloadResult::Union(_) => {

@@ -244,7 +244,7 @@ impl<'db: 'a, 'a> Class<'a> {
                         )
                     },
                 ) {
-                OverloadResult::Single(callable) => {
+                OverloadResult::Single { callable, .. } => {
                     // Execute the found function to create the diagnostics.
                     let result = calc_callable_dunder_init_type_vars(
                         i_s,
