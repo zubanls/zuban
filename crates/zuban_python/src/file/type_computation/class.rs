@@ -1976,6 +1976,7 @@ fn find_stmt_named_tuple_types(
 struct BaseToBeAdded<'a> {
     t: Cow<'a, Type>,
     needs_remapping: bool,
+    defined_in_for_type_vars: Option<PointLink>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -2074,6 +2075,11 @@ fn linearize_mro_and_return_linearizable(
             type_: if new_base.needs_remapping {
                 let relevant_base = &bases[base_index];
                 let mut replaced = new_base.t.replace_type_var_likes(db, &mut |usage| {
+                    if let Some(defined_in) = new_base.defined_in_for_type_vars
+                        && defined_in != usage.in_definition()
+                    {
+                        return None;
+                    }
                     Some(match relevant_base {
                         Type::Tuple(tup) => {
                             tup.class(db).generics.nth_usage(db, &usage).into_owned()
@@ -2121,7 +2127,7 @@ fn linearize_mro_and_return_linearizable(
         .iter()
         .map(|t| {
             let mut additional_type = None;
-            let super_classes = if let Some(cls) = base_class(db, t) {
+            let (super_classes, defined_in_for_type_vars) = if let Some(cls) = base_class(db, t) {
                 match t {
                     Type::Tuple(tup) => additional_type = Some(tup.class(db).as_type(db)),
                     Type::NamedTuple(nt) => {
@@ -2130,21 +2136,25 @@ fn linearize_mro_and_return_linearizable(
                     _ => (),
                 }
                 let cached_class_infos = cls.use_cached_class_infos(db);
-                cached_class_infos.mro.as_ref()
+                (cached_class_infos.mro.as_ref(), Some(cls.as_link()))
             } else {
-                &[]
+                let x: &[BaseClass] = &[]; // Rusts type inference sucks here
+                (x, None)
             };
             std::iter::once(BaseToBeAdded {
                 t: Cow::Borrowed(t),
                 needs_remapping: false,
+                defined_in_for_type_vars,
             })
-            .chain(additional_type.into_iter().map(|t| BaseToBeAdded {
+            .chain(additional_type.into_iter().map(move |t| BaseToBeAdded {
                 t: Cow::Owned(t),
                 needs_remapping: false,
+                defined_in_for_type_vars,
             }))
-            .chain(super_classes.iter().map(|base| BaseToBeAdded {
+            .chain(super_classes.iter().map(move |base| BaseToBeAdded {
                 t: Cow::Borrowed(&base.type_),
                 needs_remapping: true,
+                defined_in_for_type_vars,
             }))
             .enumerate()
             .peekable()

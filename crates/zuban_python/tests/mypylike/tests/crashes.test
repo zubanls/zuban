@@ -273,3 +273,21 @@ def tensordot(a):
     b = asarray(a)
     as_ = b.shape
     dot(b)
+
+[case avoid_namedtuple_type_var_tuple_in_callable_crash]
+# From GH #709
+from collections.abc import Callable
+from typing import NamedTuple, TypeVarTuple, Unpack
+
+class C(NamedTuple):
+    fn: Callable[[Unpack[Ts]], tuple[Unpack[Ts]]]
+
+class D(C): ...
+
+Ts = TypeVarTuple('Ts')
+
+def f(c: C | None, d: D | None):
+    if isinstance(c, int):  # type: ignore
+        pass  # type: ignore
+    if isinstance(d, int):  # type: ignore
+        pass  # type: ignore
