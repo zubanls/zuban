@@ -1601,3 +1601,24 @@ def t(a: A, w: int | str):
     a + w
     g(a + w)
     g(g(a + w))
+
+[case reachability_for_similar_overloads]
+# flags: --warn-unreachable
+# From GH #714
+from typing import Generic, Never, TypeVar, overload
+
+T = TypeVar("T")
+
+class Box(Generic[T]): ...
+
+class Offset:
+    @overload
+    def __add__(self, other: Box[str], /) -> Never: ...
+    @overload
+    def __add__(self, other: int, /) -> int: ...
+    def __add__(self, other: object, /) -> object:
+        return other
+
+def forward(o: Offset, b: Box[int]) -> None:
+    o + b  # type: ignore[operator]
+    b  # reached!

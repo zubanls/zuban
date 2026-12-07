@@ -26,7 +26,10 @@ pub(crate) struct OverloadedFunction<'a> {
 }
 
 pub(crate) enum OverloadResult<'a> {
-    Single(Callable<'a>),
+    Single {
+        callable: Callable<'a>,
+        mismatch_but_similar: bool,
+    },
     Union(Type),
     MultiAnyMatch,
     NotFound {
@@ -108,7 +111,7 @@ impl<'db: 'a, 'a> OverloadedFunction<'a> {
                 solution
             });
         match &result {
-            OverloadResult::Single(callable) => {
+            OverloadResult::Single { callable, .. } => {
                 if i_s.db.project.flags.disallow_deprecated
                     && let Some(deprecated) = &callable.content.deprecated_reason
                 {
@@ -220,7 +223,10 @@ impl<'db: 'a, 'a> OverloadedFunction<'a> {
                             callable.content.format(&FormatData::new_short(i_s.db))
                         );
                         args.reset_points_from_backup(&points_backup);
-                        return OverloadResult::Single(callable);
+                        return OverloadResult::Single {
+                            callable,
+                            mismatch_but_similar: false,
+                        };
                     }
                 }
                 SignatureMatch::TrueWithAny { argument_indices } if !had_error => {
@@ -272,7 +278,10 @@ impl<'db: 'a, 'a> OverloadedFunction<'a> {
                 args.starting_line(i_s.db),
                 callable.content.format(&FormatData::new_short(i_s.db))
             );
-            return OverloadResult::Single(callable);
+            return OverloadResult::Single {
+                callable,
+                mismatch_but_similar: false,
+            };
         }
         if let Some(callable) = first_arbitrary_length_not_handled {
             debug!(
@@ -281,7 +290,10 @@ impl<'db: 'a, 'a> OverloadedFunction<'a> {
                 args.starting_line(i_s.db),
                 callable.content.format(&FormatData::new_short(i_s.db))
             );
-            return OverloadResult::Single(callable);
+            return OverloadResult::Single {
+                callable,
+                mismatch_but_similar: false,
+            };
         }
         // Mypy has a bit of a different way of working than the conformance tests
         if first_similar.is_none() || !i_s.db.mypy_compatible() {
@@ -329,7 +341,10 @@ impl<'db: 'a, 'a> OverloadedFunction<'a> {
                 args.starting_line(i_s.db),
                 callable.content.format(&FormatData::new_short(i_s.db))
             );
-            return OverloadResult::Single(callable);
+            return OverloadResult::Single {
+                callable,
+                mismatch_but_similar: true,
+            };
         }
         debug!("Decided overload as not found");
         OverloadResult::NotFound {
@@ -577,7 +592,10 @@ impl<'db: 'a, 'a> OverloadedFunction<'a> {
                     .as_type(i_s)
             },
         ) {
-            OverloadResult::Single(callable) => {
+            OverloadResult::Single {
+                callable,
+                mismatch_but_similar,
+            } => {
                 let result = callable.execute_internal(
                     i_s,
                     args,
@@ -586,7 +604,7 @@ impl<'db: 'a, 'a> OverloadedFunction<'a> {
                     result_context,
                     Some(replace_self),
                 );
-                if callable.content.return_type.is_never() {
+                if callable.content.return_type.is_never() && !mismatch_but_similar {
                     FLOW_ANALYSIS.with(|fa| fa.mark_current_frame_unreachable())
                 }
                 result
@@ -657,7 +675,10 @@ struct CachedOverloadSolutionKey {
 
 #[derive(Debug)]
 enum CachedOverloadSolution {
-    Single(PointLink),
+    Single {
+        callable: PointLink,
+        mismatch_but_similar: bool,
+    },
     // Union(Type),
     MultiAnyMatch,
     NotFound {
@@ -698,9 +719,13 @@ impl NestedOverloadCounter {
                 Callable::new(found, *class)
             };
             Some(match details.previous_solution_cache.borrow().get(&key)? {
-                CachedOverloadSolution::Single(link) => {
-                    OverloadResult::Single(link_to_callable(*link))
-                }
+                CachedOverloadSolution::Single {
+                    callable: link,
+                    mismatch_but_similar,
+                } => OverloadResult::Single {
+                    callable: link_to_callable(*link),
+                    mismatch_but_similar: *mismatch_but_similar,
+                },
                 // CachedOverloadSolution::Union(t) => OverloadResult::Union(t.clone()),
                 CachedOverloadSolution::MultiAnyMatch => OverloadResult::MultiAnyMatch,
                 CachedOverloadSolution::NotFound {
@@ -744,9 +769,13 @@ impl NestedOverloadCounter {
         NESTED_OVERLOAD_COUNTER.with(|details| {
             if let Some(key) = Self::to_key(i_s, details, overload, args, class) {
                 let result = match solution {
-                    OverloadResult::Single(callable) => {
-                        CachedOverloadSolution::Single(callable.content.defined_at)
-                    }
+                    OverloadResult::Single {
+                        callable,
+                        mismatch_but_similar,
+                    } => CachedOverloadSolution::Single {
+                        callable: callable.content.defined_at,
+                        mismatch_but_similar: *mismatch_but_similar,
+                    },
                     OverloadResult::Union(_) => {
                         // TODO this should in theory also be used to avoid recursions and decide
                         // overloads, but at the moment we don't have a way to "re-add" the issues.

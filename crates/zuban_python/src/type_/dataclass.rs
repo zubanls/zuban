@@ -743,7 +743,7 @@ fn apply_default_options_from_dataclass_transform_field<'db>(
     match inferred_field.as_cow_type(i_s).maybe_callable(i_s) {
         Some(CallableLike::Callable(c)) => apply_from_callable(&c),
         Some(CallableLike::Overload(o)) => {
-            if let OverloadResult::Single(c) = OverloadedFunction::new(&o, None)
+            if let OverloadResult::Single { callable: c, .. } = OverloadedFunction::new(&o, None)
                 .find_matching_function(
                     i_s,
                     args,
