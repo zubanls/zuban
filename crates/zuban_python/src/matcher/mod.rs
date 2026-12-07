@@ -1080,8 +1080,9 @@ impl<'a> Matcher<'a> {
             .kind
             .update_had_first_self_or_class_annotation(true);
 
-        if !callable.type_vars.is_empty() {
-            let tv_matcher = self.type_var_matchers.first().unwrap();
+        if !callable.type_vars.is_empty()
+            && let Some(tv_matcher) = self.type_var_matchers.first()
+        {
             let defined_at = callable.defined_at;
             callable = callable.replace_type_var_likes_and_self_inplace(
                 i_s.db,
