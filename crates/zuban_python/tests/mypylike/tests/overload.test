@@ -1649,3 +1649,38 @@ class Offset:
 def forward(o: Offset, b: Box[int]) -> None:
     o + b  # type: ignore[operator]
     b  # reached!
+
+[case sequence_not_str_context]
+# From GH #707
+from collections import UserList
+from collections.abc import Iterator, Sequence
+from typing import Any, Protocol, SupportsIndex, TypeVar, overload
+
+_T_co = TypeVar("_T_co", covariant=True)
+
+# Verbatim from hauntsaninja/useful_types (useful_types/__init__.py),
+# which takes it from python/typing#256 (issuecomment-1442633430).
+class SequenceNotStr(Protocol[_T_co]):
+    @overload
+    def __getitem__(self, index: SupportsIndex, /) -> _T_co: ...
+    @overload
+    def __getitem__(self, index: slice, /) -> Sequence[_T_co]: ...
+    def __contains__(self, value: object, /) -> bool: ...
+    def __len__(self) -> int: ...
+    def __iter__(self) -> Iterator[_T_co]: ...
+    def index(self, value: Any, start: int = 0, stop: int = ..., /) -> int: ...
+    def count(self, value: Any, /) -> int: ...
+    def __reversed__(self) -> Iterator[_T_co]: ...
+
+a: SequenceNotStr[object] = [1, 2]  # OK
+b: SequenceNotStr[object] = UserList([1, 2])  # zuban: list-item
+c: SequenceNotStr[object] = tuple([1, 2])  # zuban: list-item
+d: SequenceNotStr[object] = list([1, 2])  # zuban: arg-type
+u: UserList[int] = UserList([1, 2])
+e: SequenceNotStr[object] = u  # OK
+f: SequenceNotStr[object] = ""  # E: Incompatible types in assignment (expression has type "str", variable has type "SequenceNotStr[object]") \
+                                # N: Following member(s) of "str" have conflicts: \
+                                # N:     Expected: \
+                                # N:         def __contains__(self, object, /) -> bool \
+                                # N:     Got: \
+                                # N:         def __contains__(self, str, /) -> bool

@@ -1120,15 +1120,24 @@ impl Type {
         overload1: &FunctionOverload,
         overload2: &FunctionOverload,
     ) -> Match {
+        debug!("Match overload");
+        let _indent = debug_indent();
         let mut previous_match_right_index: isize = -1;
         let mut matches = Match::new_true();
-        'outer: for c1 in overload1.iter_functions() {
+        'outer: for (left_index, c1) in overload1.iter_functions().enumerate() {
             for (right_index, c2) in overload2.iter_functions().enumerate() {
+                debug!("Match overload #{left_index} against #{right_index}");
+                let indent = debug_indent();
                 let right_index = right_index as isize;
-                let m = matcher.matches_callable(i_s, c1, c2);
+                let mut new_matcher = matcher.clone();
+                let m = new_matcher.matches_callable(i_s, c1, c2);
                 if m.bool() && right_index >= previous_match_right_index {
                     previous_match_right_index = right_index;
+                    // We only want the matcher to update if the overload matches.
+                    *matcher = new_matcher;
                     matches &= m;
+                    drop(indent);
+                    debug!("Decided to use overload #{left_index} against #{right_index}");
                     continue 'outer;
                 } else {
                     // An overload only matches if a params + return type match. However if only

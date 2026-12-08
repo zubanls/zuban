@@ -195,7 +195,7 @@ fn matches_simple_params_part2<
             }
             let mismatches_defaults = |param1: &P1, param2: &P2| {
                 let has_issue = param1.has_default() && !(param2.has_default());
-                if cfg!(debug_assertions) && !has_issue {
+                if cfg!(debug_assertions) && has_issue {
                     debug!(
                         "Mismatch callable, because {:?} has default and {:?} hasn't",
                         param1.name(i_s.db),
