@@ -399,6 +399,8 @@ impl<'db: 'a, 'a> OverloadedFunction<'a> {
                 let mut unioned = ComplexTypeGatherer::default();
                 let mut first_similar = None;
                 let mut mismatch = false;
+                let mut had_first_similar = false;
+                let mut had_match = false;
                 for entry in u.entries.iter() {
                     debug!(
                         "Split union math, use {:?} of {:?}",
@@ -419,28 +421,35 @@ impl<'db: 'a, 'a> OverloadedFunction<'a> {
                         as_union_math_type,
                         recursion_depth + 1,
                     );
-                    if let UnionMathResult::Match {
-                        first_similar_index,
-                        ..
-                    }
-                    | UnionMathResult::FirstSimilarIndex(first_similar_index) = r
-                        && first_similar
-                            .map(|f| f > first_similar_index)
-                            .unwrap_or(true)
-                    {
-                        first_similar = Some(first_similar_index);
-                    }
                     match r {
-                        UnionMathResult::Match { result, .. } if !mismatch => {
-                            unioned.add(result);
+                        UnionMathResult::Match {
+                            result,
+                            first_similar_index,
+                        } => {
+                            if first_similar.is_none_or(|f| f > first_similar_index) {
+                                first_similar = Some(first_similar_index);
+                            }
+                            if !mismatch {
+                                unioned.add(result);
+                            }
+                            had_match = true;
                         }
+                        UnionMathResult::FirstSimilarIndex(first_similar_index) => {
+                            if first_similar.is_none_or(|f| f > first_similar_index) {
+                                first_similar = Some(first_similar_index);
+                            }
+                            had_first_similar = true;
+                            mismatch = true
+                        }
+                        UnionMathResult::NoMatch => mismatch = true,
                         UnionMathResult::TooManyUnions => return UnionMathResult::TooManyUnions,
-                        _ => mismatch = true,
                     };
                     non_union_args.truncate(non_union_args_len);
                 }
                 if mismatch {
-                    if let Some(first_similar_index) = first_similar {
+                    if let Some(first_similar_index) = first_similar
+                        && had_match != had_first_similar
+                    {
                         UnionMathResult::FirstSimilarIndex(first_similar_index)
                     } else {
                         UnionMathResult::NoMatch

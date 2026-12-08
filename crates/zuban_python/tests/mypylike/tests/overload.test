@@ -1107,6 +1107,33 @@ def plot_burst(
 def call(inner: H[int], outer: H[int] | None, mid: bool) -> None:
     plot_burst(inner, outer, mid=mid)
 
+[case union_math_with_similar_overloads]
+from typing import overload, Literal, assert_type, Any
+@overload
+def o(x: list[int]) -> int: ...
+@overload
+def o(x: int) -> str: ...
+def o(x):
+    return 1
+
+@overload
+def u(x: int) -> str: ...
+@overload
+def u(x: list[int]) -> int: ...
+def u(x):
+    return 1
+
+def f(x: list[int] | int, y: int | list[int], a: list[str] | int, b: int | list[str]):
+    assert_type(o(x), int | str)
+    assert_type(o(y), int | str)
+    assert_type(u(x), int | str)
+    assert_type(u(y), int | str)
+
+    assert_type(o(a), Any)  # type: ignore[call-overload]
+    assert_type(o(b), Any)  # type: ignore[call-overload]
+    assert_type(u(a), Any)  # type: ignore[call-overload]
+    assert_type(u(b), Any)  # type: ignore[call-overload]
+
 [case any_exclusion_of_some_funcs]
 # Copied from conformance tests (overloads_evaluation.py)
 from typing import overload, assert_type, Any
