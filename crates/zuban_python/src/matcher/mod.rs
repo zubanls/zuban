@@ -49,7 +49,7 @@ thread_local! {
     static MATCHING_CACHE: MatchingCache = MatchingCache::default();
 }
 
-type MatchingTypesCacheType = HashMap<(Type, Type, Variance), Match>;
+type MatchingTypesCacheType = HashMap<(Type, Type, bool, Variance), Match>;
 
 #[derive(Default)]
 struct MatchingCache {
@@ -1851,12 +1851,13 @@ impl<'a> Matcher<'a> {
         db: &Database,
         t1: &Type,
         t2: &Type,
+        is_matching_reverse: bool,
         variance: Variance,
         callable: impl FnOnce(&mut Matcher) -> Match,
     ) -> Match {
         MATCHING_CACHE.with(|cache| {
             let had_type_var_matcher = self.has_type_var_matcher();
-            let key = (t1.clone(), t2.clone(), variance);
+            let key = (t1.clone(), t2.clone(), is_matching_reverse, variance);
             let can_be_cached = (!had_type_var_matcher
                 || !t1.has_type_vars() && !t2.has_type_vars())
                 && !t1.has_self_type(db)
@@ -1900,6 +1901,7 @@ impl<'a> Matcher<'a> {
         db: &Database,
         t1: &Type,
         t2: &Type,
+        is_matching_reverse: bool,
         callable: impl FnOnce(&mut Matcher) -> Match,
     ) -> Match {
         MATCHING_CACHE.with(|cache| {
@@ -1937,25 +1939,44 @@ impl<'a> Matcher<'a> {
                         // testTwoUncomfortablyIncompatibleProtocolsWithoutRunningInIssue9771
                         // where it replace function type vars repeatedly with new generated type vars.
                         // I'm not 100% sure this holds for all cases, but it feels like this is fine.
-                        return self.avoid_structural_matching_recursion(db, &new_t1, t2, callable);
+                        return self.avoid_structural_matching_recursion(
+                            db,
+                            &new_t1,
+                            t2,
+                            is_matching_reverse,
+                            callable,
+                        );
                     }
                     if let Some(new_t2) = replace(t2) {
-                        return self.avoid_structural_matching_recursion(db, t1, &new_t2, callable);
+                        return self.avoid_structural_matching_recursion(
+                            db,
+                            t1,
+                            &new_t2,
+                            is_matching_reverse,
+                            callable,
+                        );
                     }
                 }
-                self.cache_match_result(db, t1, t2, Variance::Covariant, |matcher| {
-                    let new_t = (t1.clone(), t2.clone());
-                    cache.avoid_recursions.borrow_mut().push(new_t);
-                    debug!(
-                        r#"Match protocol/TypedDict "{}" against "{}""#,
-                        t1.format_short(db),
-                        t2.format_short(db),
-                    );
-                    let _indent = debug_indent();
-                    let result = callable(matcher);
-                    cache.avoid_recursions.borrow_mut().pop();
-                    result
-                })
+                self.cache_match_result(
+                    db,
+                    t1,
+                    t2,
+                    is_matching_reverse,
+                    Variance::Covariant,
+                    |matcher| {
+                        let new_t = (t1.clone(), t2.clone());
+                        cache.avoid_recursions.borrow_mut().push(new_t);
+                        debug!(
+                            r#"Match protocol/TypedDict "{}" against "{}""#,
+                            t1.format_short(db),
+                            t2.format_short(db),
+                        );
+                        let _indent = debug_indent();
+                        let result = callable(matcher);
+                        cache.avoid_recursions.borrow_mut().pop();
+                        result
+                    },
+                )
             }
         })
     }

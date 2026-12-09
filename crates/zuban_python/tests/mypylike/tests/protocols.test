@@ -941,3 +941,32 @@ x: Sequence[Just[float]] = [True]  # E: List item 0 has incompatible type "bool"
                                    # N: Following member(s) of "bool" have conflicts: \
                                    # N:     __class__: expected setter type "type[float]", got "type[bool]" \
                                    # N:     Setter types should behave contravariantly
+
+[case protocol_any_matching]
+# From GH #708
+from collections.abc import Sequence
+from typing import Any, Protocol, TypeVar, overload, assert_type
+
+T = TypeVar("T")
+T_co = TypeVar("T_co", covariant=True)
+
+class P(Protocol[T_co]):
+    @overload
+    def __getitem__(self, index: int, /) -> T_co: ...
+    @overload
+    def __getitem__(self, index: slice, /) -> Sequence[T_co]: ...
+
+@overload
+def box(data: P[Any], dtype: type[T]) -> list[T]: ...
+@overload
+def box(data: object, dtype: object) -> object: ...
+def box(data: Any, dtype: Any) -> Any:
+    return [dtype(x) for x in data]
+
+d = [1.0, 2.0]
+assert_type(box([1.0, 2.0], float), list[float])
+assert_type(box(d, float), list[float])
+
+s = [""]
+assert_type(box(s, str), list[str])
+assert_type(box([""], str), list[str])
