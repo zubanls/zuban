@@ -172,6 +172,7 @@ impl Matching for Type {
                         i_s.db,
                         self,
                         &value_type,
+                        matcher.is_matching_reverse(),
                         |matcher| class1.check_protocol_match(i_s, matcher, &value_type),
                     )
                 } else {
@@ -306,6 +307,7 @@ impl Type {
                             i_s.db,
                             original_t1,
                             value_type,
+                            matcher.is_matching_reverse(),
                             variance,
                             |matcher| {
                                 let _indent = debug_indent();
@@ -369,6 +371,7 @@ impl Type {
                         i_s.db,
                         self,
                         value_type,
+                        matcher.is_matching_reverse(),
                         |matcher| d1.is_super_type_of(i_s, matcher, d2),
                     );
                     if variance == Variance::Invariant {
@@ -376,6 +379,7 @@ impl Type {
                             i_s.db,
                             value_type,
                             self,
+                            matcher.is_matching_reverse(),
                             |matcher| d2.is_super_type_of(i_s, matcher, d1),
                         )
                     }
