@@ -503,31 +503,40 @@ fn check_constraints<'x>(
             return Err(());
         }
     }
-    let mut matched_constraint = None;
+    let mut matched_constraint: Option<&Type> = None;
+    let value_type_has_any = value_type.has_any(i_s.db);
     for constraint in constraints {
         let m = constraint.simple_matches(i_s, value_type, variance);
         if m.bool() {
-            if matched_constraint.is_some() {
-                // This means that any is involved and multiple constraints
-                // are matching. Therefore just return Any.
-                return Ok(Bound::Invariant(
-                    BoundKind::TypeVar(Type::Any(AnyCause::Todo)).into(),
-                ));
-            }
-            if value_type.has_any(i_s.db) {
-                matched_constraint = Some(constraint);
+            if let Some(matched_constraint) = &mut matched_constraint {
+                if value_type_has_any {
+                    // This means that any is involved and multiple constraints
+                    // are matching. Therefore just return Any.
+                    return Ok(Bound::Invariant(
+                        BoundKind::TypeVar(Type::Any(AnyCause::Todo)).into(),
+                    ));
+                } else {
+                    let m = matched_constraint.simple_matches(i_s, constraint, variance);
+                    if m.bool() {
+                        *matched_constraint = constraint
+                    }
+                }
             } else {
-                return Ok(Bound::new(
-                    BoundKind::TypeVar(constraint.clone()).into(),
-                    variance,
-                ));
+                matched_constraint = Some(constraint);
             }
         }
     }
     if let Some(constraint) = matched_constraint {
-        return Ok(Bound::Invariant(
-            BoundKind::TypeVar(constraint.clone()).into(),
-        ));
+        if value_type_has_any {
+            return Ok(Bound::Invariant(
+                BoundKind::TypeVar(constraint.clone()).into(),
+            ));
+        } else {
+            return Ok(Bound::new(
+                BoundKind::TypeVar(constraint.clone()).into(),
+                variance,
+            ));
+        }
     }
     Err(())
 }
