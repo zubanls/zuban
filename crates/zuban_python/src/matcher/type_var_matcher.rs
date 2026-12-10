@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use super::bound::{Bound, BoundKind};
 use crate::{
     match_::MismatchReason,
@@ -216,6 +218,63 @@ impl CalculatingTypeArg {
         };
     }
 
+    fn merge_constraints<'x>(&mut self, i_s: &InferenceState, other: Bound) -> Match {
+        let upgrade_type = Cell::new(false);
+        let check_upper = |u1: &BoundInfo, u2| {
+            let m = u1.is_simple_sub_type_of(i_s, u2);
+            if !m.bool() && u2.is_simple_sub_type_of(i_s, u1).bool() {
+                upgrade_type.set(true);
+                Match::new_true()
+            } else {
+                m
+            }
+        };
+        let check_lower = |l1: &BoundInfo, l2| {
+            let m = l1.is_simple_super_type_of(i_s, l2);
+            if !m.bool() && l2.is_simple_super_type_of(i_s, l1).bool() {
+                upgrade_type.set(true);
+                Match::new_true()
+            } else {
+                m
+            }
+        };
+        let matches = match (&self.type_, &other) {
+            (Bound::Invariant(_), _)
+            | (_, Bound::Invariant(_))
+            | (Bound::Lower(_), Bound::Upper(_))
+            | (Bound::Upper(_), Bound::Lower(_)) => return self.merge(i_s, other),
+            (Bound::Upper(u1), Bound::Upper(u2)) => check_upper(u1, u2),
+            (Bound::Lower(l1), Bound::Lower(l2)) => check_lower(l1, l2),
+            (Bound::UpperAndLower(u1, lower), Bound::Upper(u2)) => {
+                let m = lower.is_simple_sub_type_of(i_s, &u2);
+                if !m.bool() {
+                    return m;
+                }
+                check_upper(u1, u2)
+            }
+            (Bound::UpperAndLower(upper, l1), Bound::Lower(l2)) => {
+                let m = upper.is_simple_super_type_of(i_s, &l2);
+                if !m.bool() {
+                    return m;
+                }
+                check_lower(l1, l2)
+            }
+            (Bound::Uncalculated { .. }, _) => {
+                self.type_ = other;
+                return if self.type_.maybe_any().is_some() {
+                    Match::True { with_any: true }
+                } else {
+                    Match::new_true()
+                };
+            }
+            (_, Bound::UpperAndLower(_, _) | Bound::Uncalculated { .. }) => unreachable!(),
+        };
+        if upgrade_type.get() {
+            self.type_ = other;
+        }
+        matches
+    }
+
     pub fn into_generic_item(
         self,
         db: &Database,
@@ -366,25 +425,16 @@ impl TypeVarMatcher {
             TypeVarKind::Constraints(constraints) => {
                 match check_constraints(i_s, constraints, value_type, variance) {
                     Ok(bound) => {
-                        let mut m = if current.calculated() {
-                            current.merge(i_s, bound)
-                        } else {
-                            current.type_ = bound;
-                            if value_type.is_any() {
-                                Match::True { with_any: true }
-                            } else {
-                                Match::new_true()
-                            }
-                        };
+                        let mut matches = current.merge_constraints(i_s, bound);
                         if let Match::False {
                             reason: reason @ MismatchReason::None,
                             ..
-                        } = &mut m
+                        } = &mut matches
                         {
                             // This means that if the constraints are (x, y) and we set
                             *reason = MismatchReason::ConstraintAlreadySet;
                         }
-                        return m;
+                        return matches;
                     }
                     Err(()) => return constraint_mismatch(current),
                 }
@@ -467,8 +517,9 @@ fn check_constraints<'x>(
             if value_type.has_any(i_s.db) {
                 matched_constraint = Some(constraint);
             } else {
-                return Ok(Bound::Invariant(
+                return Ok(Bound::new(
                     BoundKind::TypeVar(constraint.clone()).into(),
+                    variance,
                 ));
             }
         }
