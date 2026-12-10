@@ -559,7 +559,7 @@ def func(total: int, start: int) -> list[str | None]:
     else:
         return [None] * start + ["a"] * (total + start)
 
-[case valid_subtyping_for_type_var_constraints]
+[case valid_subtyping_for_type_var_constraints1]
 # From GH #706
 from typing import TypeVar, assert_type
 
@@ -571,3 +571,55 @@ def h(start: T, freq: T) -> list[T]:
 assert_type(h(0, 1.5), list[float])
 assert_type(h(1.5, 0), list[float])
 assert_type(h(1.5, 2.5), list[float])
+
+[case valid_subtyping_for_type_var_constraints2]
+from typing import TypeVar, assert_type, Callable
+
+class A: ...
+class B(A): ...
+class C(B): ...
+
+T = TypeVar("T", A, B, C)
+
+def h(first: T, second: T | None = None, c: Callable[[T], None] | None = None) -> list[T]: ...
+
+def f(
+    a: A, b: B, c: C,
+    c_a: Callable[[A], None],
+    c_b: Callable[[B], None],
+    c_c: Callable[[C], None]
+):
+    assert_type(h(b), list[B])
+    assert_type(h(b, b), list[B])
+    assert_type(h(b, b, c_a), list[B])
+    assert_type(h(b, c, c_a), list[B])
+    assert_type(h(c, b, c_b), list[B])
+    h(b, b, c_c)  # E: Argument 3 to "h" has incompatible type "Callable[[C], None]"; expected "Callable[[B], None] | None"
+    assert_type(h(c, c, c_c), list[C])
+    assert_type(h(c, c, c_a), list[C])
+
+[case valid_subtyping_for_type_var_constraints3]
+from typing import TypeVar, assert_type, Callable
+
+class A: ...
+class B(A): ...
+class C(B): ...
+
+T = TypeVar("T", C, B, A)
+
+def h(first: T, second: T | None = None, c: Callable[[T], None] | None = None) -> list[T]: ...
+
+def f(
+    a: A, b: B, c: C,
+    c_a: Callable[[A], None],
+    c_b: Callable[[B], None],
+    c_c: Callable[[C], None]
+):
+    assert_type(h(b), list[B])
+    assert_type(h(b, b), list[B])
+    assert_type(h(b, b, c_a), list[B])
+    assert_type(h(b, c, c_a), list[B])
+    assert_type(h(c, b, c_b), list[B])
+    h(b, b, c_c)  # E: Argument 3 to "h" has incompatible type "Callable[[C], None]"; expected "Callable[[B], None] | None"
+    assert_type(h(c, c, c_c), list[C])
+    assert_type(h(c, c, c_a), list[C])
