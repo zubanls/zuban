@@ -558,3 +558,16 @@ def func(total: int, start: int) -> list[str | None]:
         return [None] * start + ["a"] * (total - start)
     else:
         return [None] * start + ["a"] * (total + start)
+
+[case valid_subtyping_for_type_var_constraints]
+# From GH #706
+from typing import TypeVar, assert_type
+
+T = TypeVar("T", int, float)
+
+def h(start: T, freq: T) -> list[T]:
+    return []
+
+assert_type(h(0, 1.5), list[float])
+assert_type(h(1.5, 0), list[float])
+assert_type(h(1.5, 2.5), list[float])
