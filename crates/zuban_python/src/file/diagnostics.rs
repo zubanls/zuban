@@ -1594,6 +1594,11 @@ impl Inference<'_, '_, '_> {
                     if let Some(class) = function.class {
                         maybe_remap(class, &mut c1)
                     }
+                    debug!(
+                        "Check overload {:?} implementation against overload #{i}",
+                        function.name()
+                    );
+                    let _indent = debug_indent();
                     self.calc_overload_implementation_diagnostics(
                         &c1,
                         &c_impl,
@@ -1605,6 +1610,11 @@ impl Inference<'_, '_, '_> {
 
             for (i, c1) in o.iter_functions().enumerate() {
                 for (k, c2) in o.iter_functions().skip(i + 1).enumerate() {
+                    debug!(
+                        "Check overload func {:?} #{i} against #{k}",
+                        function.name()
+                    );
+                    let _indent = debug_indent();
                     if is_overload_unmatchable(i_s, c1, c2) {
                         NodeRef::from_link(i_s.db, c2.defined_at).add_issue(
                             i_s,
