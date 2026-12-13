@@ -1064,6 +1064,12 @@ impl Type {
                 // valid, but that's a lot of extra work.
                 // To not break defaultdict partials, we run the normal code for a very specific
                 // case.
+                debug!(
+                    "Match callable {} against overload with {} members",
+                    c1.format(&FormatData::new_short(i_s.db)),
+                    overload.len()
+                );
+                let _indent = debug_indent();
                 if has_type_var_matcher
                     && let Some(Type::FunctionOverload(o)) = value_type
                         .maybe_replace_type_var_likes(i_s.db, &mut |usage| {

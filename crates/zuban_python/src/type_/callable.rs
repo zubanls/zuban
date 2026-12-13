@@ -1288,4 +1288,8 @@ impl FunctionOverload {
     pub fn iter_functions(&self) -> impl Iterator<Item = &Arc<CallableContent>> + Clone {
         self.0.iter()
     }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
 }
