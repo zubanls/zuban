@@ -240,8 +240,10 @@ impl<'a> Matcher<'a> {
                 .push(TypeVarMatcher::new(c2.defined_at, c2.type_vars.clone()))
         }
 
-        let mut result = matches_params(i_s, self, &c1.params, &c2.params)
-            & c1.return_type.is_super_type_of(i_s, self, &c2.return_type);
+        let mut result = matches_params(i_s, self, &c1.params, &c2.params);
+        if result.bool() || c1.return_type.has_type_vars() || c2.return_type.has_type_vars() {
+            result &= c1.return_type.is_super_type_of(i_s, self, &c2.return_type);
+        }
 
         if let Some(guard1) = &c1.guard {
             if let Some(guard2) = c2
