@@ -44,6 +44,8 @@ const IGNORED_INHERITANCE_NAMES: [&str; 5] = [
     "__slots__",
     "__class_getitem__",
 ];
+// Unfortunately we need to limit this, because it grows with (n * (n-1)) / 2
+const MAX_OVERLOAD_UNMATCHABLE_ITEMS_TO_CHECK: usize = 30;
 
 lazy_static::lazy_static! {
     static ref FORWARD_OP_METHODS: HashSet<&'static str> = HashSet::from([
@@ -1608,42 +1610,50 @@ impl Inference<'_, '_, '_> {
                 }
             }
 
-            for (i, c1) in o.iter_functions().enumerate() {
-                for (k, c2) in o.iter_functions().skip(i + 1).enumerate() {
-                    debug!(
-                        "Check overload func {:?} #{i} against #{k}",
-                        function.name()
-                    );
-                    let _indent = debug_indent();
-                    if is_overload_unmatchable(i_s, c1, c2) {
-                        NodeRef::from_link(i_s.db, c2.defined_at).add_issue(
-                            i_s,
-                            IssueKind::OverloadUnmatchable {
-                                matchable_signature_index: i + 1,
-                                unmatchable_signature_index: i + k + 2,
-                            },
+            if o.functions.len() > MAX_OVERLOAD_UNMATCHABLE_ITEMS_TO_CHECK {
+                debug!(
+                    "Did not compare unmatchable overloads for {}, because it had {} overloads",
+                    function.name(),
+                    o.functions.len(),
+                );
+            } else {
+                for (i, c1) in o.iter_functions().enumerate() {
+                    for (k, c2) in o.iter_functions().skip(i + 1).enumerate() {
+                        debug!(
+                            "Check overload func {:?} #{i} against #{k}",
+                            function.name()
                         );
-                        /*
-                        } else if !c1
-                            .return_type
-                            .is_simple_sub_type_of(i_s, &c2.return_type)
-                            .bool()
-                            && has_overlapping_params(
+                        let _indent = debug_indent();
+                        if is_overload_unmatchable(i_s, c1, c2) {
+                            NodeRef::from_link(i_s.db, c2.defined_at).add_issue(
                                 i_s,
-                                &mut Matcher::default(),
-                                &c1.params,
-                                &c2.params,
-                            )
-                        {
-                            // TODO skipping incompatible return types overload check
-                            NodeRef::from_link(i_s.db, c1.defined_at).add_issue(
-                                i_s,
-                                IssueKind::OverloadIncompatibleReturnTypes {
-                                    first_signature_index: i + 1,
-                                    second_signature_index: i + k + 2,
+                                IssueKind::OverloadUnmatchable {
+                                    matchable_signature_index: i + 1,
+                                    unmatchable_signature_index: i + k + 2,
                                 },
                             );
-                            */
+                            /*
+                            } else if !c1
+                                .return_type
+                                .is_simple_sub_type_of(i_s, &c2.return_type)
+                                .bool()
+                                && has_overlapping_params(
+                                    i_s,
+                                    &mut Matcher::default(),
+                                    &c1.params,
+                                    &c2.params,
+                                )
+                            {
+                                // TODO skipping incompatible return types overload check
+                                NodeRef::from_link(i_s.db, c1.defined_at).add_issue(
+                                    i_s,
+                                    IssueKind::OverloadIncompatibleReturnTypes {
+                                        first_signature_index: i + 1,
+                                        second_signature_index: i + k + 2,
+                                    },
+                                );
+                                */
+                        }
                     }
                 }
             }
