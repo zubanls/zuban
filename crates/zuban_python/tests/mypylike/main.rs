@@ -1101,6 +1101,7 @@ fn run(
                 Ok(ran) => {
                     passed_count += ran as usize;
                     full_count += ran as usize;
+                    ran
                 }
                 Err(err) => {
                     full_count += 1;
@@ -1112,6 +1113,7 @@ fn run(
                         error_count += 1;
                         println!("{err}")
                     }
+                    true
                 }
             };
             if !from_mypy_test_suite {
@@ -1335,21 +1337,21 @@ impl Timings {
         }
     }
 
-    fn run(&mut self, file_name: &str, test_name: &str, callback: impl FnOnce()) {
+    fn run(&mut self, file_name: &str, test_name: &str, callback: impl FnOnce() -> bool) {
         let start = Instant::now();
-        callback();
+        let ran = callback();
 
         let duration = start.elapsed().as_secs_f64();
+
+        if self.limit_count == 0 || !ran {
+            return;
+        }
+
         let create_timing = || Timing {
             duration,
             file_name: file_name.into(),
             test_name: test_name.into(),
         };
-
-        if self.limit_count == 0 {
-            return;
-        }
-
         if self.slowest.len() < self.limit_count {
             self.slowest.push(create_timing());
         } else if duration > self.slowest.peek().unwrap().duration {
