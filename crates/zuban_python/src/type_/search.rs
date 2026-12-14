@@ -5,7 +5,7 @@ use super::{
 
 use crate::{
     prelude::*,
-    type_::{TypeArgs, WithUnpack},
+    type_::{FunctionOverload, TypeArgs, WithUnpack},
     type_helpers::Generics,
 };
 
@@ -39,10 +39,8 @@ impl SearchTypeVars for Type {
                     t.search_type_vars(found_type_var);
                 }
             }
-            Self::FunctionOverload(intersection) => {
-                for callable in intersection.iter_functions() {
-                    callable.search_type_vars(found_type_var);
-                }
+            Self::FunctionOverload(overload) => {
+                overload.search_type_vars(found_type_var);
             }
             Self::TypeVar(t) => found_type_var(TypeVarLikeUsage::TypeVar(t.clone())),
             Self::Type(type_) => type_.search_type_vars(found_type_var),
@@ -117,7 +115,7 @@ impl Type {
             Self::Class(c) => search_in_generic_class(c),
             Self::Dataclass(d) => search_in_generic_class(&d.class),
             Self::Union(u) => u.iter().any(|t| t.find_in_type(db, check)),
-            Self::FunctionOverload(o) => o.iter_functions().any(|c| c.find_in_type(db, check)),
+            Self::FunctionOverload(o) => o.find_in_type(db, check),
             Self::Type(t) => t.find_in_type(db, check),
             Self::Tuple(tup) => tup.args.find_in_type(db, check),
             Self::Callable(content) => content.find_in_type(db, check),
@@ -304,6 +302,18 @@ impl SearchTypeVars for CallableContent {
             .is_some_and(|guard| guard.type_.find_in_type(db, check))
             || self.return_type.find_in_type(db, check)
             || self.params.find_in_type(db, check)
+    }
+}
+
+impl SearchTypeVars for FunctionOverload {
+    fn search_type_vars<C: FnMut(TypeVarLikeUsage) + ?Sized>(&self, found_type_var: &mut C) {
+        for callable in self.iter_functions() {
+            callable.search_type_vars(found_type_var);
+        }
+    }
+
+    fn find_in_type(&self, db: &Database, check: &mut impl FnMut(&Type) -> bool) -> bool {
+        self.iter_functions().any(|c| c.find_in_type(db, check))
     }
 }
 

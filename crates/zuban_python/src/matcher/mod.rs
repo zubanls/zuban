@@ -318,6 +318,17 @@ impl<'a> Matcher<'a> {
     }
 
     #[inline]
+    pub fn affects_type_var_matcher(&self, t: &impl SearchTypeVars) -> bool {
+        t.search_type_vars_with_condition(&mut |usage| {
+            self.find_responsible_type_var_matcher_index(
+                usage.in_definition(),
+                usage.temporary_matcher_id(),
+            )
+            .is_some()
+        })
+    }
+
+    #[inline]
     pub fn has_responsible_type_var_matcher(&self, tv2: &TypeVarUsage) -> bool {
         self.find_responsible_type_var_matcher_index(tv2.in_definition, tv2.temporary_matcher_id)
             .is_some()
