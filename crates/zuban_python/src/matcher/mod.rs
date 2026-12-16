@@ -318,7 +318,20 @@ impl<'a> Matcher<'a> {
     }
 
     #[inline]
-    pub fn affects_type_var_matcher(&self, t: &impl SearchTypeVars) -> bool {
+    pub fn affects_types(
+        &self,
+        db: &Database,
+        t1: &impl SearchTypeVars,
+        t2: &impl SearchTypeVars,
+    ) -> bool {
+        self.affects_type_var_matcher(t1)
+            || self.affects_type_var_matcher(t2)
+            || t1.has_self_type(db)
+            || t2.has_self_type(db)
+    }
+
+    #[inline]
+    fn affects_type_var_matcher(&self, t: &impl SearchTypeVars) -> bool {
         t.search_type_vars_with_condition(&mut |usage| {
             self.find_responsible_type_var_matcher_index(
                 usage.in_definition(),
@@ -1869,12 +1882,8 @@ impl<'a> Matcher<'a> {
         callable: impl FnOnce(&mut Matcher) -> Match,
     ) -> Match {
         MATCHING_CACHE.with(|cache| {
-            let had_type_var_matcher = self.has_type_var_matcher();
             let key = (t1.clone(), t2.clone(), is_matching_reverse, variance);
-            let can_be_cached = (!had_type_var_matcher
-                || !t1.has_type_vars() && !t2.has_type_vars())
-                && !t1.has_self_type(db)
-                && !t2.has_self_type(db);
+            let can_be_cached = !self.affects_types(db, t1, t2);
             if !can_be_cached {
                 // We cache the results locally in the matcher if we cannot cache them in a more
                 // general way. This is necessary to avoid problems with recursive types or protocols
