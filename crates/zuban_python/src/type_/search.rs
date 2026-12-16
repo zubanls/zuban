@@ -25,6 +25,10 @@ pub(crate) trait SearchTypeVars {
     fn has_type_vars(&self) -> bool {
         self.search_type_vars_with_condition(&mut |_| true)
     }
+
+    fn has_self_type(&self, db: &Database) -> bool {
+        self.find_in_type(db, &mut |t| matches!(t, Type::Self_))
+    }
 }
 
 impl SearchTypeVars for Type {

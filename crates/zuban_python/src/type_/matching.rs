@@ -1131,10 +1131,7 @@ impl Type {
         overload2: &FunctionOverload,
     ) -> Match {
         debug!("Match overload");
-        if overload1 == overload2
-            && !matcher.affects_type_var_matcher(overload1)
-            && !matcher.affects_type_var_matcher(overload2)
-        {
+        if overload1 == overload2 && !matcher.affects_types(i_s.db, overload1, overload2) {
             return Match::new_true();
         }
         let _indent = debug_indent();
