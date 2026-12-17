@@ -1130,6 +1130,8 @@ impl Type {
         overload1: &FunctionOverload,
         overload2: &FunctionOverload,
     ) -> Match {
+        const MAX_OVERLOAD_MATCH_COUNT: usize = 50;
+
         debug!("Match overload");
         if overload1 == overload2 && !matcher.affects_types(i_s.db, overload1, overload2) {
             return Match::new_true();
@@ -1137,8 +1139,24 @@ impl Type {
         let _indent = debug_indent();
         let mut previous_match_right_index: isize = -1;
         let mut matches = Match::new_true();
+        let mut tried_to_match_count = 0;
+        let mut latest_match = None;
         'outer: for (left_index, c1) in overload1.iter_functions().enumerate() {
             for (right_index, c2) in overload2.iter_functions().enumerate() {
+                tried_to_match_count += 1;
+                // Match the first element always against everything and then avoid matching too
+                // many elements.
+                if tried_to_match_count >= MAX_OVERLOAD_MATCH_COUNT && left_index > 0 {
+                    if let Some(latest_match) = latest_match {
+                        debug!(
+                            "Fall back to latest match for overload, because there were too many"
+                        );
+                        matches &= matcher.matches_callable(i_s, c1, latest_match);
+                        continue 'outer;
+                    } else {
+                        return Match::new_false();
+                    }
+                }
                 debug!("Match overload #{left_index} against #{right_index}");
                 let indent = debug_indent();
                 let right_index = right_index as isize;
@@ -1151,6 +1169,7 @@ impl Type {
                     matches &= m;
                     drop(indent);
                     debug!("Decided to use overload #{left_index} against #{right_index}");
+                    latest_match = Some(c2);
                     continue 'outer;
                 } else {
                     // An overload only matches if a params + return type match. However if only
@@ -1165,6 +1184,9 @@ impl Type {
                         return Match::new_false();
                     }
                 }
+            }
+            if tried_to_match_count > MAX_OVERLOAD_MATCH_COUNT {
+                return Match::new_false();
             }
             return Match::new_false();
         }
