@@ -310,12 +310,12 @@ impl Type {
                             matcher.is_matching_reverse(),
                             variance,
                             |matcher| {
-                                let _indent = debug_indent();
                                 debug!(
                                     "Match recursive: {} against {}",
                                     original_t1.format_short(i_s.db),
                                     value_type.format_short(i_s.db)
                                 );
+                                let _indent = debug_indent();
                                 match value_type {
                                     Type::Class(_) | Type::RecursiveType(_) => {
                                         // Classes like aliases can also be recursive in mypy, like
@@ -602,6 +602,12 @@ impl Type {
             Type::RecursiveType(rec2) => {
                 if let Some(t2) = rec2.calculated_type_if_ready(i_s.db) {
                     matcher.avoid_recursion(self, value_type, |matcher| {
+                        debug!(
+                            "Match recursive from other side: {} against {}",
+                            self.format_short(i_s.db),
+                            value_type.format_short(i_s.db)
+                        );
+                        let _indent = debug_indent();
                         self.matches(i_s, matcher, t2, variance)
                     })
                 } else {
