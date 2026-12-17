@@ -66,6 +66,11 @@ impl<'db: 'a, 'a> Class<'a> {
             protocol_member_count += protocol_members.len();
             for protocol_member in protocol_members.iter() {
                 let name = NodeRef::new(c.node_ref.file, protocol_member.name_index).as_code();
+                debug!(
+                    "Check protocol member {name:?} for {:?}",
+                    self.format_short(i_s.db)
+                );
+                let _indent = debug_indent();
                 // It is possible to match a Callable against a Protocol that only implements
                 // __call__.
                 let is_call = name == "__call__";
