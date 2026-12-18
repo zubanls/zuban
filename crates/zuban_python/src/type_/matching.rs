@@ -310,12 +310,12 @@ impl Type {
                             matcher.is_matching_reverse(),
                             variance,
                             |matcher| {
-                                let _indent = debug_indent();
                                 debug!(
                                     "Match recursive: {} against {}",
                                     original_t1.format_short(i_s.db),
                                     value_type.format_short(i_s.db)
                                 );
+                                let _indent = debug_indent();
                                 match value_type {
                                     Type::Class(_) | Type::RecursiveType(_) => {
                                         // Classes like aliases can also be recursive in mypy, like
@@ -602,6 +602,12 @@ impl Type {
             Type::RecursiveType(rec2) => {
                 if let Some(t2) = rec2.calculated_type_if_ready(i_s.db) {
                     matcher.avoid_recursion(self, value_type, |matcher| {
+                        debug!(
+                            "Match recursive from other side: {} against {}",
+                            self.format_short(i_s.db),
+                            value_type.format_short(i_s.db)
+                        );
+                        let _indent = debug_indent();
                         self.matches(i_s, matcher, t2, variance)
                     })
                 } else {
@@ -1046,14 +1052,13 @@ impl Type {
                 // the type var inference, we simply "backtrack" here.
                 let has_type_var_matcher = matcher.has_type_var_matcher();
                 let mut check = |overload: &FunctionOverload| {
-                    let old_matcher = matcher.clone();
-                    let mut need_matcher_backup = false;
                     Match::any(overload.iter_functions(), |c2| {
-                        if need_matcher_backup {
-                            *matcher = old_matcher.clone();
+                        let mut new_matcher = matcher.clone();
+                        let result = new_matcher.matches_callable(i_s, c1, c2);
+                        if result.bool() {
+                            *matcher = new_matcher;
                         }
-                        need_matcher_backup = true;
-                        matcher.matches_callable(i_s, c1, c2)
+                        result
                     })
                 };
                 // TODO We erase TypeVars here for overloads, because otherwise we can get
@@ -1064,6 +1069,12 @@ impl Type {
                 // valid, but that's a lot of extra work.
                 // To not break defaultdict partials, we run the normal code for a very specific
                 // case.
+                debug!(
+                    "Match callable {} against overload with {} members",
+                    c1.format(&FormatData::new_short(i_s.db)),
+                    overload.len()
+                );
+                let _indent = debug_indent();
                 if has_type_var_matcher
                     && let Some(Type::FunctionOverload(o)) = value_type
                         .maybe_replace_type_var_likes(i_s.db, &mut |usage| {
@@ -1124,12 +1135,33 @@ impl Type {
         overload1: &FunctionOverload,
         overload2: &FunctionOverload,
     ) -> Match {
+        const MAX_OVERLOAD_MATCH_COUNT: usize = 50;
+
         debug!("Match overload");
+        if overload1 == overload2 && !matcher.affects_types(i_s.db, overload1, overload2) {
+            return Match::new_true();
+        }
         let _indent = debug_indent();
         let mut previous_match_right_index: isize = -1;
         let mut matches = Match::new_true();
+        let mut tried_to_match_count = 0;
+        let mut latest_match = None;
         'outer: for (left_index, c1) in overload1.iter_functions().enumerate() {
             for (right_index, c2) in overload2.iter_functions().enumerate() {
+                tried_to_match_count += 1;
+                // Match the first element always against everything and then avoid matching too
+                // many elements.
+                if tried_to_match_count >= MAX_OVERLOAD_MATCH_COUNT && left_index > 0 {
+                    if let Some(latest_match) = latest_match {
+                        debug!(
+                            "Fall back to latest match for overload, because there were too many"
+                        );
+                        matches &= matcher.matches_callable(i_s, c1, latest_match);
+                        continue 'outer;
+                    } else {
+                        return Match::new_false();
+                    }
+                }
                 debug!("Match overload #{left_index} against #{right_index}");
                 let indent = debug_indent();
                 let right_index = right_index as isize;
@@ -1142,6 +1174,7 @@ impl Type {
                     matches &= m;
                     drop(indent);
                     debug!("Decided to use overload #{left_index} against #{right_index}");
+                    latest_match = Some(c2);
                     continue 'outer;
                 } else {
                     // An overload only matches if a params + return type match. However if only
@@ -1156,6 +1189,9 @@ impl Type {
                         return Match::new_false();
                     }
                 }
+            }
+            if tried_to_match_count > MAX_OVERLOAD_MATCH_COUNT {
+                return Match::new_false();
             }
             return Match::new_false();
         }

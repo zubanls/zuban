@@ -793,10 +793,6 @@ impl Type {
         })
     }
 
-    pub fn has_self_type(&self, db: &Database) -> bool {
-        self.find_in_type(db, &mut |t| matches!(t, Type::Self_))
-    }
-
     pub fn has_any_with_unknown_type_params(&self, db: &Database) -> bool {
         self.has_any_internal(db, &mut Vec::new(), &|cause| {
             cause == AnyCause::UnknownTypeParam

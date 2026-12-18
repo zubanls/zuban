@@ -240,8 +240,10 @@ impl<'a> Matcher<'a> {
                 .push(TypeVarMatcher::new(c2.defined_at, c2.type_vars.clone()))
         }
 
-        let mut result = matches_params(i_s, self, &c1.params, &c2.params)
-            & c1.return_type.is_super_type_of(i_s, self, &c2.return_type);
+        let mut result = matches_params(i_s, self, &c1.params, &c2.params);
+        if result.bool() || c1.return_type.has_type_vars() || c2.return_type.has_type_vars() {
+            result &= c1.return_type.is_super_type_of(i_s, self, &c2.return_type);
+        }
 
         if let Some(guard1) = &c1.guard {
             if let Some(guard2) = c2
@@ -313,6 +315,30 @@ impl<'a> Matcher<'a> {
     #[inline]
     pub fn has_type_var_matcher(&self) -> bool {
         !self.type_var_matchers.is_empty()
+    }
+
+    #[inline]
+    pub fn affects_types(
+        &self,
+        db: &Database,
+        t1: &impl SearchTypeVars,
+        t2: &impl SearchTypeVars,
+    ) -> bool {
+        self.affects_type_var_matcher(t1)
+            || self.affects_type_var_matcher(t2)
+            || t1.has_self_type(db)
+            || t2.has_self_type(db)
+    }
+
+    #[inline]
+    fn affects_type_var_matcher(&self, t: &impl SearchTypeVars) -> bool {
+        t.search_type_vars_with_condition(&mut |usage| {
+            self.find_responsible_type_var_matcher_index(
+                usage.in_definition(),
+                usage.temporary_matcher_id(),
+            )
+            .is_some()
+        })
     }
 
     #[inline]
@@ -1856,12 +1882,8 @@ impl<'a> Matcher<'a> {
         callable: impl FnOnce(&mut Matcher) -> Match,
     ) -> Match {
         MATCHING_CACHE.with(|cache| {
-            let had_type_var_matcher = self.has_type_var_matcher();
             let key = (t1.clone(), t2.clone(), is_matching_reverse, variance);
-            let can_be_cached = (!had_type_var_matcher
-                || !t1.has_type_vars() && !t2.has_type_vars())
-                && !t1.has_self_type(db)
-                && !t2.has_self_type(db);
+            let can_be_cached = !self.affects_types(db, t1, t2);
             if !can_be_cached {
                 // We cache the results locally in the matcher if we cannot cache them in a more
                 // general way. This is necessary to avoid problems with recursive types or protocols
