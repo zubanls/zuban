@@ -1052,14 +1052,13 @@ impl Type {
                 // the type var inference, we simply "backtrack" here.
                 let has_type_var_matcher = matcher.has_type_var_matcher();
                 let mut check = |overload: &FunctionOverload| {
-                    let old_matcher = matcher.clone();
-                    let mut need_matcher_backup = false;
                     Match::any(overload.iter_functions(), |c2| {
-                        if need_matcher_backup {
-                            *matcher = old_matcher.clone();
+                        let mut new_matcher = matcher.clone();
+                        let result = new_matcher.matches_callable(i_s, c1, c2);
+                        if result.bool() {
+                            *matcher = new_matcher;
                         }
-                        need_matcher_backup = true;
-                        matcher.matches_callable(i_s, c1, c2)
+                        result
                     })
                 };
                 // TODO We erase TypeVars here for overloads, because otherwise we can get
