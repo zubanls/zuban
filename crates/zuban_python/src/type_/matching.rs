@@ -744,13 +744,15 @@ impl Type {
                     let value_type_has_type_vars = value_type.has_type_vars();
                     let mut type_vars_for_matcher = vec![];
                     let reset_context_if_ambiguous = |matcher: &mut Matcher, g: &Type| {
+                        debug!("Check for ambiguous type with cloned matcher");
+                        let _indent = debug_indent();
                         // The result here is irrelevant, because one of the union entries
                         // already matched. We only want to make sure the type vars
                         // are matched.
                         let mut new_matcher = matcher.clone();
                         new_matcher.set_all_type_vars_uncalculated();
                         g.is_super_type_of(i_s, &mut new_matcher, value_type);
-                        matcher.mark_mismatching_type_vars_uninferrable(i_s, new_matcher);
+                        matcher.mark_mismatching_type_vars_uninferrable(i_s, &new_matcher);
                     };
                     for g in u1.iter() {
                         match g {
@@ -1070,7 +1072,7 @@ impl Type {
                 // To not break defaultdict partials, we run the normal code for a very specific
                 // case.
                 debug!(
-                    "Match callable {} against overload with {} members",
+                    "Match callable {} against overload with {} members and cloned matcher",
                     c1.format(&FormatData::new_short(i_s.db)),
                     overload.len()
                 );
@@ -1137,7 +1139,7 @@ impl Type {
     ) -> Match {
         const MAX_OVERLOAD_MATCH_COUNT: usize = 50;
 
-        debug!("Match overload");
+        debug!("Match overload with cloned matcher");
         if overload1 == overload2 && !matcher.affects_types(i_s.db, overload1, overload2) {
             return Match::new_true();
         }

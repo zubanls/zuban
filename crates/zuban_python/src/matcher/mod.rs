@@ -183,7 +183,7 @@ impl<'a> Matcher<'a> {
         }
     }
 
-    pub fn mark_mismatching_type_vars_uninferrable(&mut self, i_s: &InferenceState, other: Self) {
+    pub fn mark_mismatching_type_vars_uninferrable(&mut self, i_s: &InferenceState, other: &Self) {
         for (self_tvm, other_tvm) in self
             .type_var_matchers
             .iter_mut()
