@@ -67,6 +67,31 @@ impl FlowAnalysisHelper {
         callback(&fa)
     }
 
+    pub fn in_import_error_try_block(&self) -> bool {
+        self.with(|fa| fa.in_import_error_try_block.get())
+    }
+
+    pub fn in_import_error_handler(&self) -> bool {
+        self.with(|fa| fa.in_import_error_handler.get())
+    }
+
+    pub fn record_import_in_import_error_try(&self, name_index: NodeIndex) {
+        self.with(|fa| {
+            let mut indices = fa.imports_in_import_error_try.borrow_mut();
+            if !indices.contains(&name_index) {
+                indices.push(name_index);
+            }
+        })
+    }
+
+    pub fn is_import_in_import_error_try(&self, name_index: NodeIndex) -> bool {
+        self.with(|fa| {
+            fa.imports_in_import_error_try
+                .borrow()
+                .contains(&name_index)
+        })
+    }
+
     fn with_new_empty<T>(&self, db: &Database, callable: impl FnOnce(&FlowAnalysis) -> T) -> T {
         let FlowAnalysisResult {
             result,
@@ -502,6 +527,9 @@ pub(crate) struct FlowAnalysis {
     in_type_checking_only_block: Cell<bool>, // For stuff like if TYPE_CHECKING:
     accumulating_types: Cell<usize>, // Can accumulate nested and thereore use this counter like a stack
     in_pattern_matching: Cell<usize>, // Counts how many times we're inside pattern matching
+    in_import_error_try_block: Cell<bool>,
+    in_import_error_handler: Cell<bool>,
+    imports_in_import_error_try: RefCell<Vec<NodeIndex>>,
 }
 
 impl FlowAnalysis {
@@ -934,6 +962,20 @@ impl FlowAnalysis {
         self.in_type_checking_only_block.set(true);
         callable();
         self.in_type_checking_only_block.set(old);
+    }
+
+    fn with_in_import_error_try_block<T>(&self, value: bool, callable: impl FnOnce() -> T) -> T {
+        let old = self.in_import_error_try_block.replace(value);
+        let result = callable();
+        self.in_import_error_try_block.set(old);
+        result
+    }
+
+    fn with_in_import_error_handler<T>(&self, value: bool, callable: impl FnOnce() -> T) -> T {
+        let old = self.in_import_error_handler.replace(value);
+        let result = callable();
+        self.in_import_error_handler.set(old);
+        result
     }
 
     fn with_new_try_frame(&self, ignores_attribute_error: bool, callable: impl FnOnce()) -> Frame {
@@ -2521,6 +2563,14 @@ impl<'file> Inference<'_, 'file, '_> {
                 }
                 _ => false,
             });
+            let catches_import_error = try_stmt.iter_blocks().any(|b| match b {
+                TryBlockType::Except(b) => b
+                    .unpack()
+                    .0
+                    .is_some_and(except_expression_catches_import_error),
+                TryBlockType::ExceptStar(b) => except_expression_catches_import_error(b.unpack().0),
+                _ => false,
+            });
             for b in try_stmt.iter_blocks() {
                 let mut check_block = |except_expr: Option<ExceptExpression>, block, is_star| {
                     nth_except_body += 1;
@@ -2576,7 +2626,10 @@ impl<'file> Inference<'_, 'file, '_> {
                             } else {
                                 None
                             };
-                            self.calc_block_diagnostics(block, class, func);
+                            fa.with_in_import_error_handler(
+                                except_expr.is_some_and(except_expression_catches_import_error),
+                                || self.calc_block_diagnostics(block, class, func),
+                            );
                             if let Some(name_def) = name_def {
                                 self.delete_name(name_def)
                             }
@@ -2591,7 +2644,9 @@ impl<'file> Inference<'_, 'file, '_> {
                         try_frame_for_except =
                             fa.with_new_try_frame(ignores_attribute_error, || {
                                 try_frame = Some(fa.with_frame(Frame::new_conditional(), || {
-                                    self.calc_block_diagnostics(block, class, func)
+                                    fa.with_in_import_error_try_block(catches_import_error, || {
+                                        self.calc_block_diagnostics(block, class, func)
+                                    })
                                 }))
                             })
                     }
@@ -6095,6 +6150,23 @@ impl ExceptType {
         }
         result
     }
+}
+
+fn contains_identifier(code: &str, ident: &str) -> bool {
+    code.match_indices(ident).any(|(index, _)| {
+        let before = code[..index].chars().next_back();
+        let after = code[index + ident.len()..].chars().next();
+        !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+            && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
+fn except_expression_catches_import_error(except_expr: ExceptExpression) -> bool {
+    let code = match except_expr.unpack() {
+        ExceptExpressionContent::WithNameDef(expr, _) => expr.as_code(),
+        ExceptExpressionContent::Expressions(expressions) => expressions.as_code(),
+    };
+    contains_identifier(code, "ImportError") || contains_identifier(code, "ModuleNotFoundError")
 }
 
 fn except_type(db: &Database, t: &Type, allow_tuple: bool) -> ExceptType {

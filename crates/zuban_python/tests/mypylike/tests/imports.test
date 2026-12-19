@@ -1000,3 +1000,15 @@ lazy from m2 import D
 class C: pass
 [file m2.py]
 class D: pass
+
+[case try_except_import_error_allows_unresolved_import_redefinition]
+# From GH #713
+try:
+    from foo import Bar  # type: ignore[import-not-found]
+except ImportError:
+    from bar import Bar  # type: ignore[import-not-found]
+
+try:
+    from foo import Baz  # type: ignore[import-not-found]
+except (ImportError, ModuleNotFoundError):
+    from bar import Baz  # type: ignore[import-not-found]

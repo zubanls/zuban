@@ -1256,6 +1256,9 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         narrow: impl Fn(PointLink, &Type),
     ) {
         let current_index = name_def.name_index();
+        if assign_kind == AssignKind::Import && FLOW_ANALYSIS.in_import_error_try_block() {
+            FLOW_ANALYSIS.record_import_in_import_error_try(current_index);
+        }
         let i_s = self.i_s;
 
         let check_assign_to_known_definition =
@@ -1406,6 +1409,9 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             )
         };
         if let Some(first_index) = first_defined_name_of_multi_def(self.file, current_index) {
+            let is_import_error_fallback = assign_kind == AssignKind::Import
+                && FLOW_ANALYSIS.in_import_error_handler()
+                && FLOW_ANALYSIS.is_import_in_import_error_try(first_index);
             let add_redefinition_issue = || {
                 let name_def_ref = NodeRef::new(self.file, current_index);
                 if matches!(
@@ -1505,7 +1511,9 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 _ => is_special_def(),
             };
             if assign_as_new_definition {
-                add_redefinition_issue();
+                if !is_import_error_fallback {
+                    add_redefinition_issue();
+                }
                 // Nothing needed to assign anymore, the original definition was already assigned.
                 return;
             }
