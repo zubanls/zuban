@@ -34,11 +34,15 @@ impl Settings {
         if self.environment.is_some() {
             return;
         }
+        let active = lookup_env_var("VIRTUAL_ENV")
+            .or_else(|_| lookup_env_var("CONDA_PREFIX"))
+            .map(|path| vfs_handler.absolute_path(base_directory, &path));
         if try_to_find_env_in_dir(
             &mut self.environment,
             &mut self.python_version,
             vfs_handler,
             base_directory,
+            active.as_deref().ok(),
         ) {
             return;
         }
@@ -49,25 +53,22 @@ impl Settings {
                     &mut self.python_version,
                     vfs_handler,
                     path,
+                    None,
                 )
             {
                 return;
             }
         }
-        // The environment variable has an intentionally lower priority than looking for venvs.
+        // Prefer project environments over an active environment outside the project.
         // This appears to happen in a lot of cases where Zuban is run as a tool from e.g. uv, but
         // probably also happens with pipx, where virtual environments are used to isolate Zuban
         // (see also GitHub #21). This might also happen in VSCode when multiple projects are
         // opened in a different order where the first and initial $VIRTUAL_ENV is different than
         // the actual virtual envs of the later opened projects.
-        match lookup_env_var("VIRTUAL_ENV").or_else(|_| lookup_env_var("CONDA_PREFIX")) {
-            Ok(path) => {
-                self.environment = Some(
-                    vfs_handler.normalize_rc_path(vfs_handler.absolute_path(base_directory, &path)),
-                )
-            }
+        match active {
+            Ok(path) => self.environment = Some(vfs_handler.normalize_rc_path(path)),
             Err(err) => {
-                tracing::info!("Tried to access $VIRTUAL_ENV, but got: {err}");
+                tracing::info!("Could not read VIRTUAL_ENV or CONDA_PREFIX: {err}");
             }
         }
     }
@@ -78,6 +79,7 @@ fn try_to_find_env_in_dir(
     py_version: &mut Option<PythonVersion>,
     vfs_handler: &dyn VfsHandler,
     base_directory: &AbsPath,
+    active: Option<&AbsPath>,
 ) -> bool {
     let _span = tracing::info_span!("try find venv").entered();
     let read_dir = match std::fs::read_dir(base_directory) {
@@ -102,15 +104,18 @@ fn try_to_find_env_in_dir(
     }
     // Sort venvs in a more deterministic way.
     dir_entries.sort_by_key(|e| {
+        if active.is_some_and(|path| e.path() == path.as_ref()) {
+            return 0;
+        }
         let f = e.file_name();
         let file_name = f.as_encoded_bytes();
         let contains_bytes = |sought: &[u8]| file_name.windows(sought.len()).any(|w| w == sought);
         match file_name {
-            b"venv" => 0,
-            b".venv" => 1,
-            _ if contains_bytes(b"venv") => 2,
-            _ if contains_bytes(b"virtualenv") => 3,
-            _ => 4,
+            b"venv" => 1,
+            b".venv" => 2,
+            _ if contains_bytes(b"venv") => 3,
+            _ if contains_bytes(b"virtualenv") => 4,
+            _ => 5,
         }
     });
     for entry in dir_entries {
@@ -163,6 +168,32 @@ mod tests {
     use crate::PythonVersion;
 
     use super::*;
+
+    #[test]
+    fn prefer_active_project_venv() {
+        let test_dir = test_utils::write_files_from_fixture(
+            "[file .venv/pyvenv.cfg]\nversion = 3.12\n[file .venv-local/pyvenv.cfg]\nversion = 3.11",
+            false,
+        );
+        let fs = LocalFS::without_watcher();
+        let root = fs.unchecked_abs_path(test_dir.path());
+        for (variable, directory) in [
+            ("VIRTUAL_ENV", ".venv-local"),
+            ("VIRTUAL_ENV", ".venv"),
+            ("CONDA_PREFIX", ".venv-local"),
+        ] {
+            let active = fs.join(&root, directory);
+            let mut settings = Settings::default();
+            settings.try_to_apply_environment_variables(&fs, &root, |name| {
+                if name == variable {
+                    Ok(active.to_string())
+                } else {
+                    Err(std::env::VarError::NotPresent)
+                }
+            });
+            assert_eq!(settings.environment, Some(fs.normalize_rc_path(active)));
+        }
+    }
 
     #[test]
     fn test_requires_python_from_pyproject_toml() {
