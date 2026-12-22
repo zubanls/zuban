@@ -1819,3 +1819,34 @@ __main__.py:20:documentation -> "```python\n(param) y: int\n```"
 __main__.py:22:documentation -> "```python\n(param) x: str\n```"
 __main__.py:25:goto -> __main__.py:7:14:__main__.y@7
 __main__.py:27:goto -> __main__.py:4:6:__main__.x@4
+
+[case class_doc]
+# From GH #724
+class X:
+    """a"""
+    #? --codepoint-column 20 documentation
+    def __init__(self):
+        """b"""
+class Y:
+    """a"""
+    #? --codepoint-column 20 documentation
+    def __init__(self): ...
+class Z:
+    #? --codepoint-column 20 documentation
+    def __init__(self):
+        """b"""
+
+#? documentation
+X
+#? documentation
+Y
+#? documentation
+Z
+
+[out]
+__main__.py:5:documentation -> "```python\n(class) Self\n```\n---\n*Self is class X*:\na\n\nb"
+__main__.py:10:documentation -> "```python\n(class) Self\n```\n---\n*Self is class Y*:\na"
+__main__.py:13:documentation -> "```python\n(class) Self\n```\n---\n*Self is class Z*:\nb"
+__main__.py:17:documentation -> "```python\n(class) X() -> X\n```\n---\na\n\nb"
+__main__.py:19:documentation -> "```python\n(class) Y() -> Y\n```\n---\na"
+__main__.py:21:documentation -> "```python\n(class) Z() -> Z\n```\n---\nb"

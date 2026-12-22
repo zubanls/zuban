@@ -510,7 +510,26 @@ impl<'db> TreeName<'db> {
             return doc;
         }
         */
-        process_docstring(self.file, doc, || self.goto_non_stub())
+        let mut doc = process_docstring(self.file, doc, || self.goto_non_stub());
+        if let Some(name_def) = self.cst_name.name_def()
+            && let Some(cls) = name_def.maybe_name_of_class()
+            && let Some(init_index) = ClassNodeRef::new(self.file, cls)
+                .class_storage()
+                .class_symbol_table
+                .lookup_symbol("__init__")
+        {
+            let init_name = NodeRef::new(self.file, init_index).expect_name();
+            let init_doc = docstr_to_markdown(init_name.clean_docstring());
+            match (&*doc, &*init_doc) {
+                ("", _) => doc = init_doc,
+                (_, "") => (),
+                _ => {
+                    doc += "\n\n";
+                    doc += init_doc;
+                }
+            }
+        }
+        doc
     }
 
     pub(crate) fn goto_non_stub(&self) -> Option<Name<'db, 'static>> {
