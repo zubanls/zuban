@@ -2042,3 +2042,10 @@ from typing_extensions import assert_type
 
 x = 1
 assert_type(x, str)  # E: Expression is of type "int", not "str"  [assert-type]
+
+[case annotated_only_first_item_is_type]
+# From GH #731
+from typing import Annotated
+
+X = Annotated[int, "metadata"]
+Y = Annotated[X, "more metadata"]

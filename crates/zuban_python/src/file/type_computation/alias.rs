@@ -1034,9 +1034,12 @@ impl<'db, 'file> NameResolution<'db, 'file, '_> {
                 }
             }
             PointResolution::Inferred(inferred) => {
-                if let Some(Specific::TypingLiteral) = inferred.maybe_saved_specific(db) {
-                    return PreClassCalculationLookup::Literal;
-                } else if let Some(ComplexPoint::Class(_)) = inferred.maybe_complex_point(db) {
+                match inferred.maybe_saved_specific(db) {
+                    Some(Specific::TypingLiteral) => return PreClassCalculationLookup::Literal,
+                    Some(Specific::TypingAnnotated) => return PreClassCalculationLookup::Annotated,
+                    _ => (),
+                }
+                if let Some(ComplexPoint::Class(_)) = inferred.maybe_complex_point(db) {
                     let cls =
                         ClassNodeRef::from_node_ref(inferred.maybe_saved_node_ref(db).unwrap());
                     return PreClassCalculationLookup::Class(cls);
@@ -1128,6 +1131,12 @@ impl<'db, 'file> NameResolution<'db, 'file, '_> {
                 let s = SliceType::new(self.file, primary.index(), slice_type);
                 match base {
                     PreClassCalculationLookup::Literal => (), // Literals can never contain type vars
+                    PreClassCalculationLookup::Annotated => {
+                        // Only the first type in Annotated is a type.
+                        if let Some(first) = s.iter().next() {
+                            self.pre_calc_classes_in_slice_like(first)
+                        }
+                    }
                     _ => {
                         for slice_like in s.iter() {
                             self.pre_calc_classes_in_slice_like(slice_like)
@@ -1146,6 +1155,7 @@ enum PreClassCalculationLookup<'file> {
     #[expect(dead_code)]
     Class(ClassNodeRef<'file>),
     Literal,
+    Annotated,
     Other,
 }
 
