@@ -1383,3 +1383,11 @@ TEST = sentinel("TEST")
 
 def func(x: TEST | int) -> None:
     reveal_type(x)  # N: Revealed type is "Sentinel('TEST') | int"
+
+[case type_alias_usage_in_function]
+# From GH #728
+class Inner:
+    type Alias = int
+
+def g(y: int) -> None:
+    a: Inner.Alias = y
