@@ -473,6 +473,13 @@ impl Type {
             Type::Dataclass(dc) => check_class(dc.class(i_s.db)),
             Type::Enum(e) => check_class(e.class(i_s.db)),
             Type::EnumMember(e) => check_class(e.enum_.class(i_s.db)),
+            Type::Self_ => {
+                let cls = i_s.current_class();
+                if cls.is_none() {
+                    recoverable_error!("Self was somehow not handled properly in maybe_callable")
+                }
+                check_class(cls?)
+            }
             _ => None,
         }
     }
@@ -570,6 +577,15 @@ impl Type {
                     self.clone(),
                 )))
             }),
+            Type::Self_ => {
+                let cls = i_s.current_class();
+                if cls.is_none() {
+                    recoverable_error!(
+                        "Self was somehow not handled properly in type_type_maybe_callable"
+                    )
+                }
+                cls?.as_type(i_s.db).type_type_maybe_callable(i_s)
+            }
             _ => None,
         }
     }

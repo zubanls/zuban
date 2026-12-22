@@ -710,3 +710,34 @@ def test_alias_2(fn: ReturnsRList) -> RList:
 
 def test_int(fn: ReturnsInt) -> int:
     return fn() # passes
+
+[case type_of_self_as_callable]
+# From GH #722
+from collections.abc import Callable
+from typing import Any
+
+class A:
+    def __init__(self, x: int) -> None: ...
+
+    @classmethod
+    def implicit(cls) -> None:
+        f: Callable[[int], Any] = cls
+
+    @classmethod
+    def explicit(cls: type["A"]) -> None:
+        g: Callable[[int], Any] = cls
+
+h: Callable[[int], Any] = A
+
+[case self_as_callable]
+# From GH #722
+from collections.abc import Callable
+from typing import Any
+
+class A:
+    def __call__(self, x: int) -> None: ...
+
+    def implicit(self) -> None:
+        f: Callable[[int], Any] = self
+
+h: Callable[[int], Any] = A()
