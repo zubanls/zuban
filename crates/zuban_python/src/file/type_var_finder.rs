@@ -19,6 +19,7 @@ enum BaseLookup {
     Class(PointLink),
     GenericOrProtocol,
     Literal,
+    Annotated,
     TypeVarLikeClass,
     TypeVarLike(TypeVarLike),
     Other,
@@ -242,6 +243,12 @@ impl<'db, 'file: 'd, 'i_s, 'c, 'd, 'e> TypeVarFinder<'db, 'file, 'i_s, 'c, 'd, '
                         self.infos.current_generic_or_protocol_index = None;
                     }
                     BaseLookup::Literal => (), // Literals can never contain type vars
+                    BaseLookup::Annotated => {
+                        // Only the first type in Annotated is a type.
+                        if let Some(first) = s.iter().next() {
+                            self.find_in_slice_like(first)
+                        }
+                    }
                     _ => {
                         for slice_like in s.iter() {
                             self.find_in_slice_like(slice_like)
@@ -399,6 +406,7 @@ impl<'db, 'file> NameResolution<'db, 'file, '_> {
                             BaseLookup::GenericOrProtocol
                         }
                         Specific::TypingLiteral => BaseLookup::Literal,
+                        Specific::TypingAnnotated => BaseLookup::Annotated,
                         _ => BaseLookup::Other,
                     };
                 } else if let Some(complex) = inferred.maybe_complex_point(self.i_s.db) {
