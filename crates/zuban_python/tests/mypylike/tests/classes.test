@@ -865,6 +865,47 @@ class M6(A[int], B[str]): ...  # E: Definition of "foo" in base class "A" is inc
 class M7(D[str], C[int]): ...
 class M8(C[int], D[str]): ...
 
+[case multi_inheritance_self_type_binds_to_subclass]
+from typing import Generic, Self, TypeVar
+
+T = TypeVar("T")
+
+class A:
+    foo: int
+    def method(self: Self, other: Self) -> None:
+        self.foo
+        other.foo
+
+class B:
+    bar: str
+    def method(self: Self, other: Self) -> None:
+        self.bar
+        other.bar
+
+class C(A, B): ...
+
+class D:
+    def ret(self) -> Self: ...
+
+class E:
+    def ret(self) -> Self: ...
+
+class F(D, E): ...
+
+class G(Generic[T]):
+    def gen(self: Self, other: Self) -> T: ...
+
+class H(Generic[T]):
+    def gen(self: Self, other: Self) -> T: ...
+
+class I1(G[int], H[int]): ...
+class I2(G[int], H[str]): ...  # E: Definition of "gen" in base class "G" is incompatible with definition in base class "H"
+
+class J:
+    def method(self: Self, other: int) -> None: ...
+
+class K(A, J): ...  # E: Definition of "method" in base class "A" is incompatible with definition in base class "J"
+
 [case closure_self_access]
 class Foo:
     x: int

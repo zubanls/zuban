@@ -205,6 +205,7 @@ impl Intersection {
             check_multiple_inheritance(
                 i_s,
                 || intersection.iter_entries(),
+                &|| Type::Intersection(intersection.clone()),
                 |_| true,
                 |_| {
                     *had_issue = true;
