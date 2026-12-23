@@ -3894,6 +3894,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         result_context.with_tuple_context_iterator(self.i_s, |tuple_context_iterator| {
             let add_from_stars = |gatherer: &mut TupleGatherer, inferred: Inferred, from_index| {
                 gatherer.extend_from_inferred_iterator(
+                    self.i_s,
                     inferred.iter(
                         self.i_s,
                         NodeRef::new(self.file, from_index),

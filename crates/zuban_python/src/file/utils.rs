@@ -867,6 +867,7 @@ impl TupleGatherer {
 
     pub fn extend_from_inferred_iterator(
         &mut self,
+        i_s: &InferenceState,
         inferred_iterator: IteratorContent,
         after: usize,
     ) {
@@ -876,9 +877,8 @@ impl TupleGatherer {
                     self.is_arbitrary_length = true;
                     return;
                 }
-                //gatherer.unpack = Some(TupleUnpack::ArbitraryLen(it.infer_all(self.i_s).as_type(self.i_s)));
-                // TODO this is part of --enable-incomplete-feature=PreciseTupleTypes
-                self.is_arbitrary_length = true;
+                let t = inferred_iterator.infer_all(i_s).as_type(i_s);
+                self.unpack = Some(TupleUnpack::ArbitraryLen(t));
             }
             IteratorContent::FixedLenTupleGenerics {
                 entries,
@@ -916,11 +916,16 @@ impl TupleGatherer {
         let content = if self.is_arbitrary_length {
             Tuple::new_arbitrary_length(on_arbitrary_length())
         } else if let Some(unpack) = self.unpack {
-            Tuple::new(TupleArgs::WithUnpack(WithUnpack {
-                before: self.before.into(),
-                unpack,
-                after: self.after.into(),
-            }))
+            match unpack {
+                TupleUnpack::ArbitraryLen(t) if self.before.is_empty() && self.after.is_empty() => {
+                    Tuple::new_arbitrary_length(t)
+                }
+                _ => Tuple::new(TupleArgs::WithUnpack(WithUnpack {
+                    before: self.before.into(),
+                    unpack,
+                    after: self.after.into(),
+                })),
+            }
         } else {
             Tuple::new_fixed_length(self.before.into())
         };
