@@ -1108,6 +1108,7 @@ impl Inference<'_, '_, '_> {
         check_multiple_inheritance(
             self.i_s,
             || class_infos.base_types(),
+            &|| c.as_type(self.i_s.db),
             // Don't check symbols if they are part of the instance that we are currently using.
             // Also, Django models routinely combine abstract "model mixins" that each declare their
             // own inner "Meta" class. Those inner classes are unrelated and would otherwise be
@@ -3425,6 +3426,7 @@ fn check_protocol_type_var_variances(i_s: &InferenceState, class: Class) {
 pub fn check_multiple_inheritance<'x, BASES: Iterator<Item = &'x Type>>(
     i_s: &InferenceState,
     bases: impl Fn() -> BASES,
+    as_self_instance: AsSelf,
     should_check: impl Fn(&str) -> bool,
     mut add_issue: impl FnMut(IssueKind) -> bool,
 ) {
@@ -3470,6 +3472,7 @@ pub fn check_multiple_inheritance<'x, BASES: Iterator<Item = &'x Type>>(
                         had_lookup_issue.set(true);
                         false
                     })
+                    .with_as_self_instance(as_self_instance)
                     .with_avoid_inferring_return_types()
                     .without_check_dunder_getattr()
                     .without_object(),
@@ -3495,6 +3498,7 @@ pub fn check_multiple_inheritance<'x, BASES: Iterator<Item = &'x Type>>(
                             had_lookup_issue.set(true);
                             false
                         })
+                        .with_as_self_instance(as_self_instance)
                         .with_avoid_inferring_return_types()
                         .without_check_dunder_getattr(),
                     );

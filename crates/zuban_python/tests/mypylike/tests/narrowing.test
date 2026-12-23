@@ -2545,3 +2545,22 @@ else:
 
 x = deps.items()
 val = {k: v for k, v in deps.items()}
+
+[case isinstance_intersection_with_self_type_methods]
+# flags: --warn-unreachable
+from typing import Self
+
+class A:
+    def method(self: Self, other: Self) -> None: ...
+
+class B:
+    def method(self: Self, other: Self) -> None: ...
+
+class C:
+    def method(self: Self, other: int) -> None: ...
+
+def f(x: A, y: A) -> None:
+    if isinstance(x, B):
+        reveal_type(x)  # N: Revealed type is "<subclass of "__main__.A" and "__main__.B">"
+    if isinstance(y, C):  # E: Subclass of "A" and "C" cannot exist: would have incompatible method signatures
+        print()  # E: Statement is unreachable
