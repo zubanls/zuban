@@ -3859,8 +3859,11 @@ impl<'file> Inference<'_, 'file, '_> {
                     truthy_gatherer.add(result.truthy_t.into_type(i_s));
                 }
                 SequencePatternItem::Rest(star_pattern) => {
-                    truthy_gatherer
-                        .extend_from_inferred_iterator(value_iterator.clone(), after_stars);
+                    truthy_gatherer.extend_from_inferred_iterator(
+                        i_s,
+                        value_iterator.clone(),
+                        after_stars,
+                    );
                     let (is_empty, mut value) = value_iterator.unpack_starred_and_return_is_empty(
                         i_s,
                         after_stars,
