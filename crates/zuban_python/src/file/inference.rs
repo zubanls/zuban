@@ -2126,6 +2126,59 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         save: impl FnOnce(NodeIndex, &Inferred),
     ) {
         let i_s = self.i_s;
+        let lookup_in_bases = || {
+            in_class.instance().lookup(
+                i_s,
+                name_def.as_code(),
+                InstanceLookupOptions::new(&|issue| from.add_issue(i_s, issue))
+                    .with_skip_first_self_variables(),
+            )
+        };
+        let is_set_descriptor = in_class
+            .lookup(
+                i_s,
+                name_def.as_code(),
+                ClassLookupOptions::new(&|_| false)
+                    .with_origin(ApplyClassDescriptorsOrigin::InstanceSetattrAccess)
+                    .with_avoid_metaclass(),
+            )
+            .lookup
+            .maybe_inferred()
+            .is_some_and(|inf| match inf.as_cow_type(i_s).as_ref() {
+                Type::Class(descriptor) => descriptor
+                    .class(i_s.db)
+                    .instance()
+                    .type_lookup(i_s, &|_| false, "__set__")
+                    .into_maybe_inferred()
+                    .is_some(),
+                _ => false,
+            });
+        if is_set_descriptor {
+            // Like `instance.attr = value`, the `__set__` method is checked and not the
+            // descriptor's declared type. ClassVar errors are reported by the check as well.
+            let _should_narrow = in_class
+                .instance()
+                .check_set_descriptor_and_return_should_narrow(
+                    i_s,
+                    NodeRef::new(self.file, primary_target.index()),
+                    name_def.name(),
+                    value,
+                );
+            if assign_kind.is_normal_assignment()
+                && let Some(declared) = lookup_in_bases().lookup.into_maybe_inferred()
+            {
+                let declared_t = declared.as_cow_type(i_s);
+                let current_t = value.as_cow_type(i_s);
+                self.narrow_or_widen_self_target(primary_target, &declared_t, &current_t, || {
+                    RedefinitionResult::TypeMismatch(
+                        !declared_t
+                            .is_simple_super_type_of(i_s, &current_t)
+                            .bool(),
+                    )
+                });
+            }
+            return;
+        }
         self.assign_to_name_def_or_self_name_def(
             name_def,
             from,
@@ -2135,14 +2188,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 self.add_initial_name_definition(name_def);
                 save(node_index, inf)
             },
-            Some(&|| {
-                in_class.instance().lookup(
-                    i_s,
-                    name_def.as_code(),
-                    InstanceLookupOptions::new(&|issue| from.add_issue(i_s, issue))
-                        .with_skip_first_self_variables(),
-                )
-            }),
+            Some(&lookup_in_bases),
             |_, declaration_t| {
                 let current_t = value.as_cow_type(i_s);
                 self.narrow_or_widen_self_target(primary_target, declaration_t, &current_t, || {
