@@ -1805,173 +1805,17 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         }
         let base = base.as_cow_type(i_s);
         let node_ref = NodeRef::new(self.file, primary_target.index());
-        let name_str = name_def.as_code();
         let save_narrowed = Cell::new(true);
         for t in base.iter_with_unpacked_unions(i_s.db) {
-            let property_is_read_only = |class_name| {
-                from.add_issue(
-                    i_s,
-                    IssueKind::PropertyIsReadOnly {
-                        class_name,
-                        property_name: name_def.as_code().into(),
-                    },
-                )
-            };
-            match t {
-                Type::Class(c) => {
-                    save_narrowed.set(
-                        c.class(i_s.db)
-                            .instance()
-                            .check_set_descriptor_and_return_should_narrow(
-                                i_s,
-                                node_ref,
-                                name_def.name(),
-                                value,
-                            )
-                            & save_narrowed.get(),
-                    );
-                    continue;
-                }
-                Type::Dataclass(d) => {
-                    let inst = d.class(i_s.db).instance();
-                    if d.options.frozen == Some(true) {
-                        // For dataclass_transform there are dataclasses that are initialized by a
-                        // metaclass and have an unknown frozen state. See also
-                        // testDataclassTransformDirectMetaclassNeitherFrozenNorNotFrozen
-                        let is_unknown = match inst
-                            .lookup(i_s, name_str, InstanceLookupOptions::new(&|_| false))
-                            .class
-                        {
-                            TypeOrClass::Type(t) => matches!(
-                                t.as_ref(),
-                                Type::Dataclass(dc) if dc.options.frozen.is_none(),
-                            ),
-                            _ => false,
-                        };
-                        if !is_unknown {
-                            save_narrowed.set(false);
-                            property_is_read_only(d.class(i_s.db).name().into());
-                        }
-                    }
-                    if let Some(expected) =
-                        dataclass_converter_fields_lookup(d, i_s.db, name_def.as_code())
-                    {
-                        let got = value.as_cow_type(i_s);
-                        if !expected.from.is_simple_super_type_of(i_s, &got).bool() {
-                            from.add_issue(
-                                i_s,
-                                IssueKind::IncompatibleDataclassTransformConverterAssignment {
-                                    got: got.format_short(i_s.db),
-                                    expected: expected.from.format_short(i_s.db),
-                                },
-                            );
-                        }
-                    } else {
-                        save_narrowed.set(
-                            inst.check_set_descriptor_and_return_should_narrow(
-                                i_s,
-                                node_ref,
-                                name_def.name(),
-                                value,
-                            ) & save_narrowed.get(),
-                        );
-                    }
-                    continue;
-                }
-                Type::NamedTuple(nt) => {
-                    if nt.search_param(i_s.db, name_def.as_code()).is_some() {
-                        save_narrowed.set(false);
-                        property_is_read_only(nt.name(i_s.db).into());
-                        continue;
-                    }
-                }
-                Type::Type(type_) => match type_.as_ref() {
-                    Type::Enum(enum_)
-                        if enum_
-                            .members
-                            .iter()
-                            .any(|member| member.name(i_s.db) == name_str) =>
-                    {
-                        save_narrowed.set(false);
-                        from.add_issue(
-                            i_s,
-                            IssueKind::CannotAssignToFinal {
-                                is_attribute: true,
-                                name: name_str.into(),
-                            },
-                        );
-                        continue;
-                    }
-                    _ => (),
-                },
-                Type::Super { .. } => {
-                    save_narrowed.set(false);
-                    from.add_issue(i_s, IssueKind::InvalidAssignmentTarget);
-                    continue;
-                }
-                Type::None if i_s.should_ignore_none_in_untyped_context() => continue,
-                _ => (),
-            }
-
-            let mut lookup = LookupResult::None;
-            let mut attr_kind = AttributeKind::Attribute;
-            if let Some(c) = t.maybe_type_of_class(i_s.db) {
-                // We need to handle class descriptors separately, because
-                // there the __get__ descriptor should not be applied.
-                let lookup_details = c.lookup(
-                    i_s,
-                    name_str,
-                    ClassLookupOptions::new(&|issue| {
-                        save_narrowed.set(false);
-                        node_ref.add_issue(i_s, issue)
-                    })
-                    .with_origin(ApplyClassDescriptorsOrigin::AssignToClass),
-                );
-                if let Some(inf) = lookup_details.lookup.maybe_inferred()
-                    && inf.as_cow_type(i_s).is_func_or_overload_not_any_callable()
-                {
-                    from.add_issue(i_s, IssueKind::CannotAssignToAMethod);
-                }
-                lookup = lookup_details.lookup;
-                attr_kind = lookup_details.attr_kind;
-            }
-            lookup = lookup.or_else(|| {
-                let result = t.lookup_with_first_attr_kind(
-                    i_s,
-                    node_ref.file,
-                    name_str,
-                    LookupKind::Normal,
-                    &mut ResultContext::ValueExpected,
-                    &|issue| node_ref.add_issue(i_s, issue),
-                    &|t| add_attribute_error(i_s, node_ref, &base, t, name_str),
-                );
-                attr_kind = result.1;
-                result.0
-            });
-            let inf = lookup.into_inferred();
-            let mut declaration_t = inf.as_cow_type(i_s);
-            if attr_kind == AttributeKind::Final {
-                from.add_issue(
-                    i_s,
-                    IssueKind::CannotAssignToFinal {
-                        is_attribute: !matches!(t, Type::Module(_)),
-                        name: name_str.into(),
-                    },
-                );
-                declaration_t =
-                    Cow::Owned(declaration_t.into_owned().avoid_implicit_literal(i_s.db));
-                save_narrowed.set(false);
-            }
-            declaration_t.error_if_not_assignable(
-                i_s,
+            self.check_assign_arbitrary_named_expr_t(
+                from,
+                node_ref,
+                name_def,
+                &save_narrowed,
+                &*base,
+                t,
                 value,
-                |issue| from.add_issue(i_s, issue),
-                |error_types| {
-                    save_narrowed.set(false);
-                    let ErrorStrs { expected, got } = error_types.as_boxed_strs(i_s.db);
-                    Some(IssueKind::IncompatibleAssignment { got, expected })
-                },
-            );
+            )
         }
         if assign_kind.is_normal_assignment()
             && save_narrowed.get()
@@ -1981,6 +1825,183 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         {
             self.save_narrowed_primary_target(primary_target, &value.as_cow_type(self.i_s));
         }
+    }
+
+    fn check_assign_arbitrary_named_expr_t(
+        &self,
+        from: NodeRef,
+        node_ref: NodeRef,
+        name_def: NameDef,
+        save_narrowed: &Cell<bool>,
+        base: &Type,
+        t: &Type,
+        value: &Inferred,
+    ) {
+        let name_str = name_def.as_code();
+        let i_s = self.i_s;
+        let property_is_read_only = |class_name| {
+            from.add_issue(
+                i_s,
+                IssueKind::PropertyIsReadOnly {
+                    class_name,
+                    property_name: name_def.as_code().into(),
+                },
+            )
+        };
+        match t {
+            Type::Class(c) => {
+                save_narrowed.set(
+                    c.class(i_s.db)
+                        .instance()
+                        .check_set_descriptor_and_return_should_narrow(
+                            i_s,
+                            node_ref,
+                            name_def.name(),
+                            value,
+                        )
+                        && save_narrowed.get(),
+                );
+                return;
+            }
+            Type::Dataclass(d) => {
+                let inst = d.class(i_s.db).instance();
+                if d.options.frozen == Some(true) {
+                    // For dataclass_transform there are dataclasses that are initialized by a
+                    // metaclass and have an unknown frozen state. See also
+                    // testDataclassTransformDirectMetaclassNeitherFrozenNorNotFrozen
+                    let is_unknown = match inst
+                        .lookup(i_s, name_str, InstanceLookupOptions::new(&|_| false))
+                        .class
+                    {
+                        TypeOrClass::Type(t) => matches!(
+                            t.as_ref(),
+                            Type::Dataclass(dc) if dc.options.frozen.is_none(),
+                        ),
+                        _ => false,
+                    };
+                    if !is_unknown {
+                        save_narrowed.set(false);
+                        property_is_read_only(d.class(i_s.db).name().into());
+                    }
+                }
+                if let Some(expected) =
+                    dataclass_converter_fields_lookup(d, i_s.db, name_def.as_code())
+                {
+                    let got = value.as_cow_type(i_s);
+                    if !expected.from.is_simple_super_type_of(i_s, &got).bool() {
+                        from.add_issue(
+                            i_s,
+                            IssueKind::IncompatibleDataclassTransformConverterAssignment {
+                                got: got.format_short(i_s.db),
+                                expected: expected.from.format_short(i_s.db),
+                            },
+                        );
+                    }
+                } else {
+                    save_narrowed.set(
+                        inst.check_set_descriptor_and_return_should_narrow(
+                            i_s,
+                            node_ref,
+                            name_def.name(),
+                            value,
+                        ) & save_narrowed.get(),
+                    );
+                }
+                return;
+            }
+            Type::NamedTuple(nt) => {
+                if nt.search_param(i_s.db, name_def.as_code()).is_some() {
+                    save_narrowed.set(false);
+                    property_is_read_only(nt.name(i_s.db).into());
+                    return;
+                }
+            }
+            Type::Type(type_) => match type_.as_ref() {
+                Type::Enum(enum_)
+                    if enum_
+                        .members
+                        .iter()
+                        .any(|member| member.name(i_s.db) == name_str) =>
+                {
+                    save_narrowed.set(false);
+                    from.add_issue(
+                        i_s,
+                        IssueKind::CannotAssignToFinal {
+                            is_attribute: true,
+                            name: name_str.into(),
+                        },
+                    );
+                    return;
+                }
+                _ => (),
+            },
+            Type::Super { .. } => {
+                save_narrowed.set(false);
+                from.add_issue(i_s, IssueKind::InvalidAssignmentTarget);
+                return;
+            }
+            Type::None if i_s.should_ignore_none_in_untyped_context() => return,
+            _ => (),
+        }
+
+        let mut lookup = LookupResult::None;
+        let mut attr_kind = AttributeKind::Attribute;
+        if let Some(c) = t.maybe_type_of_class(i_s.db) {
+            // We need to handle class descriptors separately, because
+            // there the __get__ descriptor should not be applied.
+            let lookup_details = c.lookup(
+                i_s,
+                name_str,
+                ClassLookupOptions::new(&|issue| {
+                    save_narrowed.set(false);
+                    node_ref.add_issue(i_s, issue)
+                })
+                .with_origin(ApplyClassDescriptorsOrigin::AssignToClass),
+            );
+            if let Some(inf) = lookup_details.lookup.maybe_inferred()
+                && inf.as_cow_type(i_s).is_func_or_overload_not_any_callable()
+            {
+                from.add_issue(i_s, IssueKind::CannotAssignToAMethod);
+            }
+            lookup = lookup_details.lookup;
+            attr_kind = lookup_details.attr_kind;
+        }
+        lookup = lookup.or_else(|| {
+            let result = t.lookup_with_first_attr_kind(
+                i_s,
+                node_ref.file,
+                name_str,
+                LookupKind::Normal,
+                &mut ResultContext::ValueExpected,
+                &|issue| node_ref.add_issue(i_s, issue),
+                &|t| add_attribute_error(i_s, node_ref, &base, t, name_str),
+            );
+            attr_kind = result.1;
+            result.0
+        });
+        let inf = lookup.into_inferred();
+        let mut declaration_t = inf.as_cow_type(i_s);
+        if attr_kind == AttributeKind::Final {
+            from.add_issue(
+                i_s,
+                IssueKind::CannotAssignToFinal {
+                    is_attribute: !matches!(t, Type::Module(_)),
+                    name: name_str.into(),
+                },
+            );
+            declaration_t = Cow::Owned(declaration_t.into_owned().avoid_implicit_literal(i_s.db));
+            save_narrowed.set(false);
+        }
+        declaration_t.error_if_not_assignable(
+            i_s,
+            value,
+            |issue| from.add_issue(i_s, issue),
+            |error_types| {
+                save_narrowed.set(false);
+                let ErrorStrs { expected, got } = error_types.as_boxed_strs(i_s.db);
+                Some(IssueKind::IncompatibleAssignment { got, expected })
+            },
+        );
     }
 
     fn assign_single_target(
