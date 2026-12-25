@@ -214,10 +214,7 @@ impl<'a> Instance<'a> {
             }
             _ => {}
         }
-        if !assign_to
-            .iter_with_unpacked_unions(i_s.db)
-            .any(|t| t.is_any())
-        {
+        if !assign_to.is_any_or_any_in_union(i_s.db) {
             self.class.check_slots(i_s, add_issue, name_str);
         }
         check_compatible(assign_to.as_ref(), value)
