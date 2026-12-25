@@ -1855,7 +1855,17 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 },
             )
         };
-        match t {
+        let t = if *t == Type::Self_ {
+            Cow::Owned(i_s.current_type().unwrap_or_else(|| {
+                recoverable_error!(
+                    "Self lookup without current_class, you should probably report this"
+                );
+                Type::ERROR
+            }))
+        } else {
+            Cow::Borrowed(t)
+        };
+        match &*t {
             Type::Class(c) => {
                 save_narrowed.set(
                     c.class(i_s.db)
@@ -1992,7 +2002,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             from.add_issue(
                 i_s,
                 IssueKind::CannotAssignToFinal {
-                    is_attribute: !matches!(t, Type::Module(_)),
+                    is_attribute: !matches!(&*t, Type::Module(_)),
                     name: name_str.into(),
                 },
             );
