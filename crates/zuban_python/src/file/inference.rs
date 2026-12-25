@@ -1511,7 +1511,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             }
             let original_inf = if let Some(lookup_in_bases) = lookup_self_attribute_in_bases {
                 let lookup_details = lookup_in_bases();
-                if let Some(inf) = lookup_details.lookup.into_maybe_inferred() {
+                if lookup_details.lookup.is_some() {
                     if lookup_details.attr_kind == AttributeKind::Final
                         && (self.is_initialized(first_index)
                             || !self.self_in_init_function(name_def))
@@ -1524,7 +1524,14 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                             },
                         );
                     } else {
-                        check_assign_including_partials(first_index, &inf, None);
+                        self.assign_name_with_info_from_base_class(
+                            name_def,
+                            from,
+                            assign_kind,
+                            lookup_details,
+                            save,
+                            check_assign_including_partials,
+                        )
                     }
                     return;
                 }
