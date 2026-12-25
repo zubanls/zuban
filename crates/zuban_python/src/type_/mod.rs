@@ -246,8 +246,7 @@ impl Type {
     }
 
     pub fn is_any_or_any_in_union(&self, db: &Database) -> bool {
-        self.iter_with_unpacked_unions(db)
-            .any(|t| matches!(t, Type::Any(_)))
+        self.iter_with_unpacked_unions(db).any(|t| t.is_any())
     }
 
     pub fn maybe_remove_any(&self, db: &Database) -> Option<Self> {
