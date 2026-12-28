@@ -4967,7 +4967,19 @@ impl<'file> Inference<'_, 'file, '_> {
     }
 
     fn maybe_has_primary_entry(&self, primary: Primary) -> Option<(FlowKey, Inferred)> {
-        if let PrimaryContent::GetItem(getitem) = primary.second() {
+        fn first_get_item_part(primary: Primary) -> Option<(Primary, parsa_python_cst::SliceType)> {
+            match primary.second() {
+                PrimaryContent::GetItem(getitem) => Some((primary, getitem)),
+                PrimaryContent::Attribute(_) => match primary.first() {
+                    PrimaryOrAtom::Primary(primary) => first_get_item_part(primary),
+                    PrimaryOrAtom::Atom(_) => None,
+                },
+                PrimaryContent::Execution(_) => None,
+            }
+        }
+        // We need to precalculate getitem, because the calculation of its key, might conflict
+        // with frame borrowing below.
+        if let Some((primary, getitem)) = first_get_item_part(primary) {
             if !matches!(getitem, parsa_python_cst::SliceType::NamedExpression(_)) {
                 return None;
             }
