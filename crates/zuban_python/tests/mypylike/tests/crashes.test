@@ -769,3 +769,13 @@ def f1(a: Seq[list[int]] | list[int], axis: Literal[78] | None = None) -> int: .
 def f1(a: Seq[list[int]] | list[int], axis: Literal[79] | None = None) -> int: ...
 @overload
 def f1(a: Any, axis: Any = None) -> Any: ...
+
+[case avoid_flow_analysis_crash_with_ternary]
+class C:
+    def __init__(self, notes: str | None) -> None:
+        self.notes = notes
+        self.identifier = 1
+
+def f(before: list[C]) -> None:
+    assert before[0].notes == 'X'
+    assert {before[0 if bool() else 1].identifier}
