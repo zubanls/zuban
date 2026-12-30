@@ -3,7 +3,7 @@ mod binding_utils;
 mod class_binding;
 mod instance_binding;
 
-use std::{borrow::Cow, sync::Arc};
+use std::{borrow::Cow, cell::Cell, sync::Arc};
 
 use num_bigint::BigInt;
 use parsa_python_cst::NodeIndex;
@@ -942,33 +942,42 @@ impl<'db: 'slf, 'slf> Inferred {
         name: &str,
         kind: LookupKind,
     ) -> LookupResult {
-        self.lookup_with_result_context(
+        self.lookup_with_result_context_and_had_issue(
             i_s,
             node_ref,
             name,
             kind,
             &mut ResultContext::ValueExpected,
         )
+        .0
     }
 
-    pub fn lookup_with_result_context(
+    pub fn lookup_with_result_context_and_had_issue(
         &self,
         i_s: &InferenceState,
         from: NodeRef,
         name: &str,
         kind: LookupKind,
         result_context: &mut ResultContext,
-    ) -> LookupResult {
+    ) -> (LookupResult, bool) {
         let base_type = self.as_cow_type(i_s);
-        base_type.lookup(
+        let had_issue = Cell::new(false);
+        let result = base_type.lookup(
             i_s,
             from.file,
             name,
             kind,
             result_context,
-            &|issue| from.add_issue(i_s, issue),
-            &|t| add_attribute_error(i_s, from, &base_type, t, name),
-        )
+            &|issue| {
+                had_issue.set(true);
+                from.add_issue(i_s, issue)
+            },
+            &|t| {
+                had_issue.set(true);
+                add_attribute_error(i_s, from, &base_type, t, name)
+            },
+        );
+        (result, had_issue.get())
     }
 
     pub(crate) fn type_lookup_and_execute(

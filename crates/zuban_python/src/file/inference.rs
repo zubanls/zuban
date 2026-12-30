@@ -3650,14 +3650,14 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             PrimaryContent::Attribute(name) => {
                 debug!("Lookup {}.{}", base.format_short(self.i_s), name.as_str());
                 let _indent = debug_indent();
-                let result = base
-                    .lookup_with_result_context(
-                        self.i_s,
-                        node_ref,
-                        name.as_str(),
-                        LookupKind::Normal,
-                        result_context,
-                    )
+                let (result, had_issue) = base.lookup_with_result_context_and_had_issue(
+                    self.i_s,
+                    node_ref,
+                    name.as_str(),
+                    LookupKind::Normal,
+                    result_context,
+                );
+                let result = result
                     .save_name(
                         self.file,
                         if is_target {
@@ -3678,7 +3678,13 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                         self.add_issue(name.index(), issue)
                     })
                 }
-                result
+                if had_issue && !is_target {
+                    // We need to save the result if there were issues, otherwise it might be
+                    // executed again for narrowing, which would result in duplicate issues.
+                    result.save_redirect(self.i_s, self.file, node_index)
+                } else {
+                    result
+                }
             }
             PrimaryContent::Execution(details) => {
                 self.primary_execute(base, node_index, details, result_context)
