@@ -2564,3 +2564,9 @@ def f(x: A, y: A) -> None:
         reveal_type(x)  # N: Revealed type is "<subclass of "__main__.A" and "__main__.B">"
     if isinstance(y, C):  # E: Subclass of "A" and "C" cannot exist: would have incompatible method signatures
         print()  # E: Statement is unreachable
+
+[case union_failed_narrowing_should_not_cause_duplicate_errors]
+def f(x: list[int | str]):
+    # Make sure there are is a narrowing entry
+    assert isinstance(x[0], int)
+    x[1].upper()[0]  # E: Item "int" of "int | str" has no attribute "upper"

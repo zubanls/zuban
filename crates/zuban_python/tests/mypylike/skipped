@@ -491,8 +491,6 @@ testTypesCoroutineDecoratorPartiallyTyped
 # [''] + [1] does not generate an error
 testAssignmentSubtypes
 testInWithInvalidArgs
-# union order issues
-testNarrowingEqualityDisabledForCustomEquality
 
 # Class argument and __init__ as overloaded DbType
 testOverloadedToGeneric
