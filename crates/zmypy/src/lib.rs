@@ -49,7 +49,7 @@ fn with_exit_code(
     })
     .unwrap_or_else(|err| {
         eprintln!("{err}");
-        ExitCode::from(2)
+        ExitCode::FAILURE
     })
 }
 
