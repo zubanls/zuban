@@ -1822,6 +1822,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 &*base,
                 t,
                 value,
+                assign_kind,
             )
         }
         if assign_kind.is_normal_assignment()
@@ -1843,6 +1844,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         base: &Type,
         t: &Type,
         value: &Inferred,
+        assign_kind: AssignKind,
     ) {
         let name_str = name_def.as_code();
         let i_s = self.i_s;
@@ -2009,16 +2011,8 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             declaration_t = Cow::Owned(declaration_t.into_owned().avoid_implicit_literal(i_s.db));
             save_narrowed.set(false);
         }
-        declaration_t.error_if_not_assignable(
-            i_s,
-            value,
-            |issue| from.add_issue(i_s, issue),
-            |error_types| {
-                save_narrowed.set(false);
-                let ErrorStrs { expected, got } = error_types.as_boxed_strs(i_s.db);
-                Some(IssueKind::IncompatibleAssignment { got, expected })
-            },
-        );
+        let had_error = self.check_assignment_type(value, &declaration_t, from, None, assign_kind);
+        save_narrowed.set(!had_error)
     }
 
     fn assign_single_target(
