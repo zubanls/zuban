@@ -66,14 +66,16 @@ impl<'a> Instance<'a> {
                 .with_origin(ApplyClassDescriptorsOrigin::InstanceSetattrAccess)
                 .with_avoid_metaclass(),
         );
-        if !lookup_details.lookup.is_some()
+        if lookup_details.lookup.is_none()
             || matches!(lookup_details.attr_kind, AttributeKind::DefMethod { .. })
         {
-            lookup_details = self.lookup(
-                i_s,
-                name_str,
-                InstanceLookupOptions::new(&add_issue).without_check_dunder_getattr(),
-            );
+            let mut opts = InstanceLookupOptions::new(&add_issue).without_check_dunder_getattr();
+            if maybe_self_overwrite.is_some() {
+                // We are currently writing the self variables, which depend on their ancestors
+                // types. So check those first.
+                opts = opts.with_skip_first_self_variables()
+            }
+            lookup_details = self.lookup(i_s, name_str, opts);
         }
         let Some(mut inf) = lookup_details.lookup.maybe_inferred() else {
             let t = self.class.as_type(i_s.db);

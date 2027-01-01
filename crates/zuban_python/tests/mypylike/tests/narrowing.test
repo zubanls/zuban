@@ -1370,7 +1370,9 @@ class B(A[str]):
     def __init__(self) -> None:
         reveal_type(self.foo)  # E: Invalid self argument "B" to attribute function "foo" with type "Callable[[A[int]], int]" \
                                # N: Revealed type is "def () -> int"
-        self.foo = lambda: 1  # E: Invalid self argument "B" to attribute function "foo" with type "Callable[[A[int]], int]"
+        self.foo = lambda: 1  # E: Invalid self argument "B" to attribute function "foo" with type "Callable[[A[int]], int]" \
+                              # E: Invalid self argument "B" to attribute function "foo" with type "Callable[[A[int]], int]" \
+                              # E: Cannot assign to a method
         reveal_type(self.foo)  # N: Revealed type is "def () -> Literal[1]?"
 
     def bar(self) -> None:
