@@ -22,7 +22,6 @@ testUnionDescriptorsBinder
 testSubclassDescriptorsBinder
 testRecursivePropertyWithInvalidSetterNoCrash
 testNoCrashOnPartialMember
-testFinalOverridingVarInit
 enum_ensure_valid_value
 protocol_assign_to_classvar
 

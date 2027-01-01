@@ -1755,6 +1755,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                                 )
                             })
                         }
+                        save(&base_lookup.lookup.clone().into_inferred());
                         return;
                     }
                     /*
@@ -1766,11 +1767,6 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                         );
                     */
                 }
-                base_lookup.lookup.clone().into_inferred().save_redirect(
-                    i_s,
-                    self.file,
-                    name_def.index(),
-                );
             }
             save(&base_lookup.lookup.clone().into_inferred())
         } else {
