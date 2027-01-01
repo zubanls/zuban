@@ -1802,7 +1802,6 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         base: Inferred,
         primary_target: PrimaryTarget,
         name_def: NameDef,
-        from: NodeRef,
         value: &Inferred,
         assign_kind: AssignKind,
     ) {
@@ -1815,7 +1814,6 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         let save_narrowed = Cell::new(true);
         for t in base.iter_with_unpacked_unions(i_s.db) {
             self.check_assign_arbitrary_named_expr_t(
-                from,
                 node_ref,
                 name_def,
                 &save_narrowed,
@@ -1837,7 +1835,6 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
 
     fn check_assign_arbitrary_named_expr_t(
         &self,
-        from: NodeRef,
         node_ref: NodeRef,
         name_def: NameDef,
         save_narrowed: &Cell<bool>,
@@ -1849,7 +1846,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         let name_str = name_def.as_code();
         let i_s = self.i_s;
         let property_is_read_only = |class_name| {
-            from.add_issue(
+            node_ref.add_issue(
                 i_s,
                 IssueKind::PropertyIsReadOnly {
                     class_name,
@@ -1911,7 +1908,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 {
                     let got = value.as_cow_type(i_s);
                     if !expected.from.is_simple_super_type_of(i_s, &got).bool() {
-                        from.add_issue(
+                        node_ref.add_issue(
                             i_s,
                             IssueKind::IncompatibleDataclassTransformConverterAssignment {
                                 got: got.format_short(i_s.db),
@@ -1947,7 +1944,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                         .any(|member| member.name(i_s.db) == name_str) =>
                 {
                     save_narrowed.set(false);
-                    from.add_issue(
+                    node_ref.add_issue(
                         i_s,
                         IssueKind::CannotAssignToFinal {
                             is_attribute: true,
@@ -1960,7 +1957,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             },
             Type::Super { .. } => {
                 save_narrowed.set(false);
-                from.add_issue(i_s, IssueKind::InvalidAssignmentTarget);
+                node_ref.add_issue(i_s, IssueKind::InvalidAssignmentTarget);
                 return;
             }
             Type::None if i_s.should_ignore_none_in_untyped_context() => return,
@@ -1984,7 +1981,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             if let Some(inf) = lookup_details.lookup.maybe_inferred()
                 && inf.as_cow_type(i_s).is_func_or_overload_not_any_callable()
             {
-                from.add_issue(i_s, IssueKind::CannotAssignToAMethod);
+                node_ref.add_issue(i_s, IssueKind::CannotAssignToAMethod);
             }
             lookup = lookup_details.lookup;
             attr_kind = lookup_details.attr_kind;
@@ -2005,7 +2002,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         let inf = lookup.into_inferred();
         let mut declaration_t = inf.as_cow_type(i_s);
         if attr_kind == AttributeKind::Final {
-            from.add_issue(
+            node_ref.add_issue(
                 i_s,
                 IssueKind::CannotAssignToFinal {
                     is_attribute: !matches!(&*t, Type::Module(_)),
@@ -2015,7 +2012,8 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             declaration_t = Cow::Owned(declaration_t.into_owned().avoid_implicit_literal(i_s.db));
             save_narrowed.set(false);
         }
-        let had_error = self.check_assignment_type(value, &declaration_t, from, None, assign_kind);
+        let had_error =
+            self.check_assignment_type(value, &declaration_t, node_ref, None, assign_kind);
         save_narrowed.set(!had_error)
     }
 
@@ -2056,7 +2054,6 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                     base,
                     primary_target,
                     name_def,
-                    from,
                     value,
                     assign_kind,
                 );
