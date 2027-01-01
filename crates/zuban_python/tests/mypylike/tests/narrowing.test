@@ -1129,6 +1129,9 @@ class A:
 class B(A):
     def __init__(self) -> None:
         self.x = 1
+        reveal_type(self.x)  # N: Revealed type is "int"
+        self.x = ""
+        reveal_type(self.x)  # N: Revealed type is "str"
 reveal_type(B().x)  # N: Revealed type is "int | str"
 
 [case finished_dict_overwrite]
