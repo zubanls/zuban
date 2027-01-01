@@ -1835,6 +1835,8 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 node_ref,
                 maybe_self_overwrite.as_ref().and_then(|lookup| {
                     (lookup.class.defined_at()? != on_instance.class.as_link()
+                        // For some reason Mypy behaves differently here. Ideally this clause would
+                        // not exist, but for now we let it be to avoid changing mypy tests
                         && matches!(
                             assign_kind,
                             AssignKind::Annotation { .. } | AssignKind::TypeAlias
