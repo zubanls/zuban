@@ -1867,6 +1867,8 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         } else {
             Cow::Borrowed(t)
         };
+        let check_compatible_and_return_should_narrow =
+            |t: &Type| !self.check_assignment_type(value, t, from, None, assign_kind);
         match &*t {
             Type::Class(c) => {
                 save_narrowed.set(
@@ -1877,6 +1879,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                             node_ref,
                             name_def.name(),
                             value,
+                            check_compatible_and_return_should_narrow,
                         )
                         && save_narrowed.get(),
                 );
@@ -1923,6 +1926,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                             node_ref,
                             name_def.name(),
                             value,
+                            check_compatible_and_return_should_narrow,
                         ) & save_narrowed.get(),
                     );
                 }

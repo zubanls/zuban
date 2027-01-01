@@ -10,8 +10,7 @@ use crate::{
     inferred::{ApplyClassDescriptorsOrigin, AttributeKind, MroIndex, add_attribute_error},
     prelude::*,
     type_::{
-        ErrorStrs, FunctionKind, IterInfos, IteratorContent, LookupKind, OnTypeError,
-        PropertySetterType,
+        FunctionKind, IterInfos, IteratorContent, LookupKind, OnTypeError, PropertySetterType,
     },
 };
 
@@ -42,6 +41,7 @@ impl<'a> Instance<'a> {
         from: NodeRef,
         name: Name,
         value: &Inferred,
+        check_compatible_and_return_should_narrow: impl Fn(&Type) -> bool,
     ) -> bool {
         let add_issue = |issue| from.add_issue(i_s, issue);
 
@@ -58,21 +58,6 @@ impl<'a> Instance<'a> {
         {
             return property_is_read_only(nt.name(i_s.db).into());
         }
-        let check_compatible = |t: &Type| {
-            let mut had_errors = false;
-            t.error_if_not_assignable(
-                i_s,
-                value,
-                |issue| from.add_issue(i_s, issue),
-                |error_types| {
-                    let ErrorStrs { expected, got } = error_types.as_boxed_strs(i_s.db);
-                    had_errors = true;
-                    Some(IssueKind::IncompatibleAssignment { got, expected })
-                },
-            );
-            !had_errors
-        };
-
         let mut lookup_details = self.class.lookup(
             i_s,
             name_str,
@@ -115,7 +100,7 @@ impl<'a> Instance<'a> {
                     match setattr.as_cow_type(i_s).maybe_callable(i_s) {
                         Some(CallableLike::Callable(c)) => {
                             if let Some(second) = c.second_positional_type() {
-                                return check_compatible(&second);
+                                return check_compatible_and_return_should_narrow(&second);
                             }
                         }
                         Some(CallableLike::Overload(o)) => {
@@ -123,7 +108,7 @@ impl<'a> Instance<'a> {
                                 o.iter_functions()
                                     .filter_map(|c| c.second_positional_type()),
                             );
-                            return check_compatible(&new_t);
+                            return check_compatible_and_return_should_narrow(&new_t);
                         }
                         None => (),
                     };
@@ -171,7 +156,7 @@ impl<'a> Instance<'a> {
                     // the class attribute Foo.bar.
                     // Here we ensure that the contract that the __get__ descriptor gives us is
                     // not violated.
-                    return check_compatible(&inf.as_cow_type(i_s));
+                    return check_compatible_and_return_should_narrow(&inf.as_cow_type(i_s));
                 }
             }
             Type::Callable(c) if matches!(c.kind, FunctionKind::Property { .. }) => {
@@ -191,10 +176,10 @@ impl<'a> Instance<'a> {
                         }
                         match &wanted.type_ {
                             PropertySetterType::SameTypeFromCachedProperty => {
-                                check_compatible(&c.return_type)
+                                check_compatible_and_return_should_narrow(&c.return_type)
                             }
                             PropertySetterType::OtherType(t) => {
-                                check_compatible(t);
+                                check_compatible_and_return_should_narrow(t);
                                 false
                             }
                         }
@@ -217,7 +202,7 @@ impl<'a> Instance<'a> {
         if !assign_to.is_any_or_any_in_union(i_s.db) {
             self.class.check_slots(i_s, add_issue, name_str);
         }
-        check_compatible(assign_to.as_ref())
+        check_compatible_and_return_should_narrow(assign_to.as_ref())
     }
 
     pub(crate) fn bind_dunder_get(
