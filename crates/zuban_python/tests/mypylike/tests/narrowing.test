@@ -1129,9 +1129,9 @@ class A:
 class B(A):
     def __init__(self) -> None:
         self.x = 1
-        reveal_type(self.x)  # N: Revealed type is "int"
+        reveal_type(self.x)  # N: Revealed type is "Literal[1]?"
         self.x = ""
-        reveal_type(self.x)  # N: Revealed type is "str"
+        reveal_type(self.x)  # N: Revealed type is "Literal['']?"
 reveal_type(B().x)  # N: Revealed type is "int | str"
 
 [case finished_dict_overwrite]
@@ -1370,8 +1370,7 @@ class B(A[str]):
     def __init__(self) -> None:
         reveal_type(self.foo)  # E: Invalid self argument "B" to attribute function "foo" with type "Callable[[A[int]], int]" \
                                # N: Revealed type is "def () -> int"
-        self.foo = lambda: 1  # E: Invalid self argument "B" to attribute function "foo" with type "Callable[[A[int]], int]" \
-                              # E: Property "foo" defined in "A" is read-only
+        self.foo = lambda: 1  # E: Invalid self argument "B" to attribute function "foo" with type "Callable[[A[int]], int]"
         reveal_type(self.foo)  # N: Revealed type is "def () -> Literal[1]?"
 
     def bar(self) -> None:

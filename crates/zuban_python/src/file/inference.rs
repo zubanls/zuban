@@ -39,7 +39,7 @@ use crate::{
         TupleUnpack, UnionType, dataclass_converter_fields_lookup, format_got_expected,
     },
     type_helpers::{
-        ClassLookupOptions, FirstParamKind, Function, GeneratorType, Generics,
+        ClassLookupOptions, FirstParamKind, Function, GeneratorType, Generics, Instance,
         InstanceLookupOptions, LookupDetails, TypeOrClass, cache_class_name, is_private,
     },
 };
@@ -1509,32 +1509,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 // Nothing needed to assign anymore, the original definition was already assigned.
                 return;
             }
-            let original_inf = if let Some(lookup_in_bases) = lookup_self_attribute_in_bases {
-                let lookup_details = lookup_in_bases();
-                if lookup_details.lookup.is_some() {
-                    if lookup_details.attr_kind == AttributeKind::Final
-                        && (self.is_initialized(first_index)
-                            || !self.self_in_init_function(name_def))
-                    {
-                        from.add_issue(
-                            i_s,
-                            IssueKind::CannotAssignToFinal {
-                                name: name_def.as_code().into(),
-                                is_attribute: true,
-                            },
-                        );
-                    } else {
-                        self.assign_name_with_info_from_base_class(
-                            name_def,
-                            from,
-                            assign_kind,
-                            lookup_details,
-                            save,
-                            check_assign_including_partials,
-                        )
-                    }
-                    return;
-                }
+            let original_inf = if lookup_self_attribute_in_bases.is_some() {
                 let Some(class) = self.i_s.current_class() else {
                     recoverable_error!("Expected there to be a class for self attr assignment");
                     return;
@@ -1562,19 +1537,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             }
             check_assign_including_partials(first_index, &original_inf, None)
         } else {
-            if let Some(lookup_in_bases) = lookup_self_attribute_in_bases {
-                let lookup_details = lookup_in_bases();
-                if lookup_details.lookup.is_some() {
-                    return self.assign_name_with_info_from_base_class(
-                        name_def,
-                        from,
-                        assign_kind,
-                        lookup_details,
-                        save,
-                        check_assign_including_partials,
-                    );
-                }
-            } else if let Ok(star_imp) = self.lookup_from_star_import_with_node_index(
+            if let Ok(star_imp) = self.lookup_from_star_import_with_node_index(
                 name_def.as_code(),
                 StarImportResolutionKind::FromAssignment,
                 Some(name_def.index()),
@@ -1684,112 +1647,6 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         }
     }
 
-    fn assign_name_with_info_from_base_class<'x>(
-        &self,
-        name_def: NameDef,
-        from: NodeRef,
-        assign_kind: AssignKind,
-        base_lookup: LookupDetails<'x>,
-        save: impl FnOnce(NodeIndex, &Inferred),
-        check_assign_including_partials: impl FnOnce(NodeIndex, &Inferred, Option<TypeOrClass<'x>>),
-    ) {
-        let base_inf = base_lookup.lookup.into_inferred();
-        let i_s = self.i_s;
-        match assign_kind {
-            AssignKind::Annotation { specific: reason }
-                if matches!(
-                    base_lookup.class,
-                    TypeOrClass::Class(c)
-                    if c.node_ref == i_s.current_class().unwrap().node_ref
-                ) =>
-            {
-                if reason == Some(Specific::AnnotationOrTypeCommentFinal) {
-                    from.add_issue(self.i_s, IssueKind::CannotRedefineAsFinal);
-                } else if let Some(link) = base_inf
-                    .maybe_saved_node_ref(i_s.db)
-                    .filter(|node_ref| node_ref.maybe_name_def().is_some())
-                {
-                    debug_assert_eq!(link.file_index(), self.file.file_index);
-                    self.add_redefinition_issue(
-                        link.node_index + NAME_DEF_TO_NAME_DIFFERENCE,
-                        name_def.as_code(),
-                        true,
-                        |issue| from.add_issue(i_s, issue),
-                    )
-                }
-            }
-            _ => (),
-        }
-        if base_lookup.attr_kind.is_final() {
-            if let TypeOrClass::Class(c) = base_lookup.class {
-                let name_str = name_def.as_code();
-                // We cannot assign to final only in the case where the original
-                // definition in the parent class was not an assignment like:
-                //
-                //     class Foo:
-                //         x: Final[int]  # Not missing assignment, which is allowed
-                //         y: Final[int]
-                //         def __init__(self) -> None:
-                //             self.x = 1
-                //         def foo(self) -> None:
-                //             self.y = 1  # This is disallowed
-                if !c.lookup_assignment(name_str).is_some_and(|a| {
-                    matches!(a.unpack(), AssignmentContent::WithAnnotation(_, _, None),)
-                }) || !self.self_in_init_function(name_def)
-                {
-                    from.add_issue(
-                        i_s,
-                        match assign_kind {
-                            AssignKind::Annotation {
-                                specific: Some(Specific::AnnotationOrTypeCommentFinal),
-                            } => IssueKind::CannotOverrideFinalAttribute {
-                                name: name_str.into(),
-                                base_class: c.name().into(),
-                            },
-                            _ => IssueKind::CannotAssignToFinal {
-                                name: name_str.into(),
-                                is_attribute: true,
-                            },
-                        },
-                    );
-                } else {
-                    check_assign_including_partials(
-                        name_def.name_index(),
-                        &base_inf,
-                        Some(base_lookup.class),
-                    );
-                }
-            }
-            save(
-                name_def.index(),
-                &Inferred::new_unsaved_complex(ComplexPoint::IndirectFinal(Arc::new(
-                    base_inf.as_type(i_s),
-                ))),
-            );
-        } else {
-            if !base_lookup.attr_kind.is_overwritable() {
-                from.add_issue(
-                    i_s,
-                    IssueKind::PropertyIsReadOnly {
-                        class_name: base_lookup.class.name(i_s.db).into(),
-                        property_name: name_def.as_code().into(),
-                    },
-                );
-            }
-            check_assign_including_partials(
-                name_def.name_index(),
-                &base_inf,
-                Some(base_lookup.class),
-            );
-            // TODO maybe this is needed?
-            //if matches!(assign_kind, AssignKind::Annotation { .. }) {
-            //save(name_def.index(), value);
-            //} else {
-            save(name_def.index(), &base_inf);
-            //}
-        }
-    }
-
     fn self_in_init_function(&self, name_def: NameDef) -> bool {
         func_of_self_symbol(self.file, name_def.name_index())
             .name_def()
@@ -1804,13 +1661,121 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         name_def: NameDef,
         value: &Inferred,
         assign_kind: AssignKind,
+        maybe_self_overwrite: Option<LookupDetails>,
+        save: impl FnOnce(&Inferred),
     ) {
         let i_s = self.i_s;
-        if matches!(assign_kind, AssignKind::Annotation { .. }) {
+        let base = base.as_cow_type(i_s);
+        if matches!(assign_kind, AssignKind::Annotation { .. }) && *base != Type::Self_ {
             self.add_issue(primary_target.index(), IssueKind::InvalidTypeDeclaration);
         }
-        let base = base.as_cow_type(i_s);
         let node_ref = NodeRef::new(self.file, primary_target.index());
+        if let Some(base_lookup) = &maybe_self_overwrite {
+            match assign_kind {
+                AssignKind::Annotation { specific: reason }
+                    if matches!(
+                        base_lookup.class,
+                        TypeOrClass::Class(c)
+                        if c.node_ref == i_s.current_class().unwrap().node_ref
+                    ) =>
+                {
+                    if reason == Some(Specific::AnnotationOrTypeCommentFinal) {
+                        node_ref.add_issue(self.i_s, IssueKind::CannotRedefineAsFinal);
+                    } else if let Some(base_inf) = base_lookup.lookup.maybe_inferred()
+                        && let Some(link) = base_inf
+                            .maybe_saved_node_ref(i_s.db)
+                            .filter(|node_ref| node_ref.maybe_name_def().is_some())
+                    {
+                        debug_assert_eq!(link.file_index(), self.file.file_index);
+                        self.add_redefinition_issue(
+                            link.node_index + NAME_DEF_TO_NAME_DIFFERENCE,
+                            name_def.as_code(),
+                            true,
+                            |issue| node_ref.add_issue(i_s, issue),
+                        )
+                    }
+                }
+                _ => (),
+            }
+            if first_defined_name_of_multi_def(self.file, name_def.name_index()).is_none_or(
+                |first_index| {
+                    base_lookup.attr_kind == AttributeKind::Final
+                        && !self.is_initialized(first_index)
+                },
+            ) {
+                if base_lookup.attr_kind.is_final() {
+                    if let TypeOrClass::Class(c) = base_lookup.class {
+                        let name_str = name_def.as_code();
+                        // We cannot assign to final only in the case where the original
+                        // definition in the parent class was not an assignment like:
+                        //
+                        //     class Foo:
+                        //         x: Final[int]  # Not missing assignment, which is allowed
+                        //         y: Final[int]
+                        //         def __init__(self) -> None:
+                        //             self.x = 1
+                        //         def foo(self) -> None:
+                        //             self.y = 1  # This is disallowed
+                        if !c.lookup_assignment(name_str).is_some_and(|a| {
+                            matches!(a.unpack(), AssignmentContent::WithAnnotation(_, _, None),)
+                        }) || !self.self_in_init_function(name_def)
+                        {
+                            node_ref.add_issue(
+                                i_s,
+                                match assign_kind {
+                                    AssignKind::Annotation {
+                                        specific: Some(Specific::AnnotationOrTypeCommentFinal),
+                                    } => IssueKind::CannotOverrideFinalAttribute {
+                                        name: name_str.into(),
+                                        base_class: c.name().into(),
+                                    },
+                                    _ => IssueKind::CannotAssignToFinal {
+                                        name: name_str.into(),
+                                        is_attribute: true,
+                                    },
+                                },
+                            );
+                        } else {
+                            if let Some(base) = base_lookup.lookup.maybe_inferred() {
+                                self.check_assignment_type(
+                                    value,
+                                    &base.as_cow_type(i_s),
+                                    node_ref,
+                                    None,
+                                    assign_kind,
+                                );
+                            }
+                            FLOW_ANALYSIS.with(|fa| {
+                                fa.add_initial_name_definition(
+                                    self.i_s.db,
+                                    PointLink::new(
+                                        self.file.file_index,
+                                        first_defined_name(self.file, name_def.name_index()),
+                                    ),
+                                )
+                            })
+                        }
+                        return;
+                    }
+                    /*
+                        save(
+                            name_def.index(),
+                            &Inferred::new_unsaved_complex(ComplexPoint::IndirectFinal(Arc::new(
+                                base_inf.as_type(i_s),
+                            ))),
+                        );
+                    */
+                }
+                base_lookup.lookup.clone().into_inferred().save_redirect(
+                    i_s,
+                    self.file,
+                    name_def.index(),
+                );
+            }
+            save(&base_lookup.lookup.clone().into_inferred())
+        } else {
+            save(value)
+        }
         let save_narrowed = Cell::new(true);
         for t in base.iter_with_unpacked_unions(i_s.db) {
             self.check_assign_arbitrary_named_expr_t(
@@ -1821,6 +1786,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 t,
                 value,
                 assign_kind,
+                &maybe_self_overwrite,
             )
         }
         if assign_kind.is_normal_assignment()
@@ -1833,6 +1799,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         }
     }
 
+    #[inline]
     fn check_assign_arbitrary_named_expr_t(
         &self,
         node_ref: NodeRef,
@@ -1842,6 +1809,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         t: &Type,
         value: &Inferred,
         assign_kind: AssignKind,
+        maybe_self_overwrite: &Option<LookupDetails>,
     ) {
         let name_str = name_def.as_code();
         let i_s = self.i_s;
@@ -1864,8 +1832,22 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         } else {
             Cow::Borrowed(t)
         };
-        let check_compatible_and_return_should_narrow =
-            |t: &Type| !self.check_assignment_type(value, t, node_ref, None, assign_kind);
+        let check_compatible_and_return_should_narrow = |on_instance: &Instance, t: &Type| {
+            !self.check_assignment_type(
+                value,
+                t,
+                node_ref,
+                maybe_self_overwrite.as_ref().and_then(|lookup| {
+                    (lookup.class.defined_at()? != on_instance.class.as_link()
+                        && matches!(
+                            assign_kind,
+                            AssignKind::Annotation { .. } | AssignKind::TypeAlias
+                        ))
+                    .then(|| lookup.class.clone())
+                }),
+                assign_kind,
+            )
+        };
         match &*t {
             Type::Class(c) => {
                 save_narrowed.set(
@@ -1876,6 +1858,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                             node_ref,
                             name_def.name(),
                             value,
+                            maybe_self_overwrite,
                             check_compatible_and_return_should_narrow,
                         )
                         && save_narrowed.get(),
@@ -1923,6 +1906,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                             node_ref,
                             name_def.name(),
                             value,
+                            maybe_self_overwrite,
                             check_compatible_and_return_should_narrow,
                         ) & save_narrowed.get(),
                     );
@@ -2031,22 +2015,31 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 self.assign_to_name_def(name_def, from, value, assign_kind, save);
             }
             Target::NameExpression(primary_target, name_def) => {
+                let mut maybe_self_overwrite = None;
                 if self.is_self(primary_target.first()) {
                     // TODO The func should ALWAYS exist, this is just a bug at the moment.
                     if let Some(func) = i_s.current_function()
                         && let FirstParamKind::Self_ = func.first_param_kind(self.i_s)
                         && let Some(in_class) = func.parent_class(self.i_s.db)
                     {
-                        self.check_self_assign(
-                            in_class,
-                            primary_target,
-                            name_def,
-                            from,
-                            value,
-                            assign_kind,
-                            save,
+                        let lookup = in_class.instance().lookup(
+                            i_s,
+                            name_def.as_code(),
+                            InstanceLookupOptions::new(&|issue| from.add_issue(i_s, issue))
+                                .with_skip_first_self_variables(),
                         );
-                        return;
+                        if lookup.lookup.is_none() {
+                            return self.check_self_assign(
+                                in_class,
+                                primary_target,
+                                name_def,
+                                from,
+                                value,
+                                assign_kind,
+                                save,
+                            );
+                        }
+                        maybe_self_overwrite = Some(lookup);
                     }
                 }
                 let base = self.infer_primary_target_or_atom(primary_target.first());
@@ -2056,8 +2049,9 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                     name_def,
                     value,
                     assign_kind,
+                    maybe_self_overwrite,
+                    |inf| save(name_def.index(), inf),
                 );
-                save(name_def.index(), value);
             }
             Target::IndexExpression(primary_target) => {
                 let base = self.infer_primary_target_or_atom(primary_target.first());

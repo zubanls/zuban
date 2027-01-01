@@ -3224,3 +3224,21 @@ def nested() -> None:
     def field2(x: int) -> int: ...
     class D:
         field1 = field2("")  # E: Argument 1 to "field2" has incompatible type "str"; expected "int"
+
+[case class_dunder_set_with_self]
+# From GH #726
+from typing import Any, Self
+
+class D:
+    def __set__(self, inst: Any, v: str) -> None: pass
+
+class A:
+    f = D()
+    def __init__(self) -> None:
+        self.f = 's'
+    def other(self, other_self: Self) -> None:
+        self.f = 's'
+        other_self.f = "b"
+
+a = A()
+a.f = 's'
