@@ -1225,7 +1225,7 @@ impl TypeVar {
                             if !default.unpack_type_var_constraint(i_s.db).all(|default| {
                                 constraints.any(|constraint| {
                                     default
-                                        .is_sub_type_of(
+                                        .is_same_type(
                                             i_s,
                                             &mut Matcher::with_ignored_promotions(),
                                             constraint,
