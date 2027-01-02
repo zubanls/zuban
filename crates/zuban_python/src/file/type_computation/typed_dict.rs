@@ -500,10 +500,15 @@ impl TypedDictMemberGatherer {
         for to_add in slice.iter() {
             let key = to_add.name.as_str(db);
             if let Some(current) = self.members.iter_mut().find(|m| m.name.as_str(db) == key) {
-                node_ref.add_type_issue(
-                    db,
-                    IssueKind::TypedDictOverwritingKeyWhileMerging { key: key.into() },
-                );
+                let is_same_member = current.required == to_add.required
+                    && current.read_only == to_add.read_only
+                    && current.type_.is_equal_type(db, &to_add.type_);
+                if !is_same_member {
+                    node_ref.add_type_issue(
+                        db,
+                        IssueKind::TypedDictOverwritingKeyWhileMerging { key: key.into() },
+                    );
+                }
                 *current = to_add.clone(); // Mypy prioritizes this...
             } else {
                 self.members.push(to_add.clone());
