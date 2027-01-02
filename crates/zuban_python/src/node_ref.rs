@@ -115,6 +115,11 @@ impl<'file> NodeRef<'file> {
                 return;
             }
             let new = self.expect_inferred(i_s).simplified_union(i_s, add.clone());
+            debug!(
+                "Accumulate types for {}: {}",
+                self.as_code(),
+                new.format_short(i_s),
+            );
             self.set_point(Point::new_uncalculated());
             new.save_redirect(i_s, self.file, self.node_index);
         } else {

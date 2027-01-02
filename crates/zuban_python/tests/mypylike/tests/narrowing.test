@@ -1129,6 +1129,9 @@ class A:
 class B(A):
     def __init__(self) -> None:
         self.x = 1
+        reveal_type(self.x)  # N: Revealed type is "Literal[1]?"
+        self.x = ""
+        reveal_type(self.x)  # N: Revealed type is "Literal['']?"
 reveal_type(B().x)  # N: Revealed type is "int | str"
 
 [case finished_dict_overwrite]
@@ -1368,7 +1371,8 @@ class B(A[str]):
         reveal_type(self.foo)  # E: Invalid self argument "B" to attribute function "foo" with type "Callable[[A[int]], int]" \
                                # N: Revealed type is "def () -> int"
         self.foo = lambda: 1  # E: Invalid self argument "B" to attribute function "foo" with type "Callable[[A[int]], int]" \
-                              # E: Property "foo" defined in "A" is read-only
+                              # E: Invalid self argument "B" to attribute function "foo" with type "Callable[[A[int]], int]" \
+                              # E: Cannot assign to a method
         reveal_type(self.foo)  # N: Revealed type is "def () -> Literal[1]?"
 
     def bar(self) -> None:
@@ -2570,3 +2574,25 @@ def f(x: list[int | str]):
     # Make sure there are is a narrowing entry
     assert isinstance(x[0], int)
     x[1].upper()[0]  # E: Item "int" of "int | str" has no attribute "upper"
+
+[case narrowing_descriptor]
+# Copied from the test testOptionalDescriptorsBinder and expanded
+from typing import Type, TypeVar, Optional, assert_type
+T = TypeVar('T')
+
+class IntDescr:
+    def __get__(self, obj: T, typ: Type[T]) -> Optional[int]: ...
+    def __set__(self, obj: T, value: Optional[int]) -> None: ...
+
+class C:
+    spec = IntDescr()
+
+    def meth_spec(self) -> None:
+        if self.spec is None:
+            self.spec = 0
+        assert_type(self.spec, int)
+
+x = C()
+if x.spec is None:
+    x.spec = 1
+assert_type(x.spec, int)

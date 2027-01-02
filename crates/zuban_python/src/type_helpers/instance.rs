@@ -10,8 +10,7 @@ use crate::{
     inferred::{ApplyClassDescriptorsOrigin, AttributeKind, MroIndex, add_attribute_error},
     prelude::*,
     type_::{
-        ErrorStrs, FunctionKind, IterInfos, IteratorContent, LookupKind, OnTypeError,
-        PropertySetterType,
+        FunctionKind, IterInfos, IteratorContent, LookupKind, OnTypeError, PropertySetterType,
     },
 };
 
@@ -42,6 +41,8 @@ impl<'a> Instance<'a> {
         from: NodeRef,
         name: Name,
         value: &Inferred,
+        maybe_self_overwrite: &Option<LookupDetails>,
+        check_compatible_and_return_should_narrow: impl Fn(&Self, &Type) -> bool,
     ) -> bool {
         let add_issue = |issue| from.add_issue(i_s, issue);
 
@@ -58,21 +59,6 @@ impl<'a> Instance<'a> {
         {
             return property_is_read_only(nt.name(i_s.db).into());
         }
-        let check_compatible = |t: &Type, value: &_| {
-            let mut had_errors = false;
-            t.error_if_not_assignable(
-                i_s,
-                value,
-                |issue| from.add_issue(i_s, issue),
-                |error_types| {
-                    let ErrorStrs { expected, got } = error_types.as_boxed_strs(i_s.db);
-                    had_errors = true;
-                    Some(IssueKind::IncompatibleAssignment { got, expected })
-                },
-            );
-            !had_errors
-        };
-
         let mut lookup_details = self.class.lookup(
             i_s,
             name_str,
@@ -80,14 +66,16 @@ impl<'a> Instance<'a> {
                 .with_origin(ApplyClassDescriptorsOrigin::InstanceSetattrAccess)
                 .with_avoid_metaclass(),
         );
-        if !lookup_details.lookup.is_some()
+        if lookup_details.lookup.is_none()
             || matches!(lookup_details.attr_kind, AttributeKind::DefMethod { .. })
         {
-            lookup_details = self.lookup(
-                i_s,
-                name_str,
-                InstanceLookupOptions::new(&add_issue).without_check_dunder_getattr(),
-            );
+            let mut opts = InstanceLookupOptions::new(&add_issue).without_check_dunder_getattr();
+            if maybe_self_overwrite.is_some() {
+                // We are currently writing the self variables, which depend on their ancestors
+                // types. So check those first.
+                opts = opts.with_skip_first_self_variables()
+            }
+            lookup_details = self.lookup(i_s, name_str, opts);
         }
         let Some(mut inf) = lookup_details.lookup.maybe_inferred() else {
             let t = self.class.as_type(i_s.db);
@@ -115,7 +103,7 @@ impl<'a> Instance<'a> {
                     match setattr.as_cow_type(i_s).maybe_callable(i_s) {
                         Some(CallableLike::Callable(c)) => {
                             if let Some(second) = c.second_positional_type() {
-                                return check_compatible(&second, value);
+                                return check_compatible_and_return_should_narrow(self, &second);
                             }
                         }
                         Some(CallableLike::Overload(o)) => {
@@ -123,7 +111,7 @@ impl<'a> Instance<'a> {
                                 o.iter_functions()
                                     .filter_map(|c| c.second_positional_type()),
                             );
-                            return check_compatible(&new_t, value);
+                            return check_compatible_and_return_should_narrow(self, &new_t);
                         }
                         None => (),
                     };
@@ -132,7 +120,9 @@ impl<'a> Instance<'a> {
             add_attribute_error(i_s, from, &t, &t, name_str);
             return false;
         };
-        if inf.maybe_saved_specific(i_s.db) == Some(Specific::AnnotationOrTypeCommentClassVar) {
+        if inf.maybe_saved_specific(i_s.db) == Some(Specific::AnnotationOrTypeCommentClassVar)
+            && !lookup_details.class.is_protocol(i_s.db)
+        {
             add_issue(IssueKind::CannotAssignToClassVarViaInstance {
                 name: name_str.into(),
             });
@@ -156,9 +146,14 @@ impl<'a> Instance<'a> {
                     .into_maybe_inferred()
                 {
                     let inst = self.as_inferred(i_s);
-                    calculate_set_descriptor(i_s, from, __set__, inst, value);
-                    // Return an error regardless so it does not get narrowed.
-                    return false;
+                    let dunder_get = descriptor.instance().bind_dunder_get(
+                        i_s,
+                        |_| false,
+                        self.class.as_type(i_s.db),
+                    );
+                    return calculate_set_descriptor_and_return_should_narrow(
+                        i_s, from, __set__, inst, value, dunder_get,
+                    );
                 } else if let Some(inf) = descriptor.instance().bind_dunder_get(
                     i_s,
                     |issue| from.add_issue(i_s, issue),
@@ -171,14 +166,22 @@ impl<'a> Instance<'a> {
                     // the class attribute Foo.bar.
                     // Here we ensure that the contract that the __get__ descriptor gives us is
                     // not violated.
-                    return check_compatible(&inf.as_cow_type(i_s), value);
+                    return check_compatible_and_return_should_narrow(self, &inf.as_cow_type(i_s));
                 }
             }
             Type::Callable(c) if matches!(c.kind, FunctionKind::Property { .. }) => {
                 return match &c.kind {
                     FunctionKind::Property {
                         setter_type: None, ..
-                    } => property_is_read_only(lookup_details.class.name(i_s.db).into()),
+                    } => {
+                        if maybe_self_overwrite.as_ref().is_none_or(|self_overwrite| {
+                            !self_overwrite.attr_kind.is_overwritable()
+                        }) {
+                            property_is_read_only(lookup_details.class.name(i_s.db).into())
+                        } else {
+                            true
+                        }
+                    }
                     FunctionKind::Property {
                         setter_type: Some(wanted),
                         ..
@@ -191,10 +194,10 @@ impl<'a> Instance<'a> {
                         }
                         match &wanted.type_ {
                             PropertySetterType::SameTypeFromCachedProperty => {
-                                check_compatible(&c.return_type, value)
+                                check_compatible_and_return_should_narrow(self, &c.return_type)
                             }
                             PropertySetterType::OtherType(t) => {
-                                check_compatible(t, value);
+                                check_compatible_and_return_should_narrow(self, t);
                                 false
                             }
                         }
@@ -217,7 +220,7 @@ impl<'a> Instance<'a> {
         if !assign_to.is_any_or_any_in_union(i_s.db) {
             self.class.check_slots(i_s, add_issue, name_str);
         }
-        check_compatible(assign_to.as_ref(), value)
+        check_compatible_and_return_should_narrow(self, assign_to.as_ref())
     }
 
     pub(crate) fn bind_dunder_get(
@@ -687,13 +690,14 @@ impl<'a> Instance<'a> {
     }
 }
 
-fn calculate_set_descriptor(
+fn calculate_set_descriptor_and_return_should_narrow(
     i_s: &InferenceState,
     from: NodeRef,
     set_method: Inferred,
     instance: Inferred,
     value: &Inferred,
-) {
+    dunder_get: Option<Inferred>,
+) -> bool {
     set_method.execute_with_details(
         i_s,
         &CombinedArgs::new(
@@ -716,6 +720,17 @@ fn calculate_set_descriptor(
             }
         }),
     );
+    match &*set_method.as_cow_type(i_s) {
+        Type::Callable(c) => {
+            c.second_positional_type().is_some_and(|set_t| {
+                // Even though it's theoretically unsafe Mypy allows narrowing if the types match
+                dunder_get.is_some_and(|dunder_get| {
+                    dunder_get.as_cow_type(i_s).is_equal_type(i_s.db, &set_t)
+                })
+            })
+        }
+        _ => false,
+    }
 }
 
 enum FoundOnClass<'a> {

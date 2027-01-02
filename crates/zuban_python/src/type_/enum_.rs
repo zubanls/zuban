@@ -341,6 +341,21 @@ impl LookupDetails<'_> {
     }
 }
 
+fn lookup_enum_value_default<'a>(
+    i_s: &'a InferenceState,
+    add_issue: &dyn Fn(IssueKind) -> bool,
+    enum_: &'a Arc<Enum>,
+) -> Option<LookupDetails<'a>> {
+    let lookup = lookup_on_enum_instance_fallback(i_s, add_issue, enum_, "_value_");
+    if lookup.lookup.is_some()
+        && let Some(defined_at) = lookup.class.defined_at()
+        && defined_at.file != i_s.db.python_state.enum_file().file_index()
+    {
+        return Some(lookup);
+    }
+    None
+}
+
 pub(crate) fn lookup_on_enum_instance<'a>(
     i_s: &'a InferenceState,
     add_issue: &dyn Fn(IssueKind) -> bool,
@@ -348,15 +363,20 @@ pub(crate) fn lookup_on_enum_instance<'a>(
     name: &str,
 ) -> LookupDetails<'a> {
     match name {
-        "value" | "_value_" => LookupDetails::new(
-            Type::Enum(enum_.clone()),
-            LookupResult::UnknownName(Inferred::gather_simplified_union(i_s, |add| {
-                for member in enum_.members.iter() {
-                    add(member.infer_value(i_s, enum_))
-                }
-            })),
-            AttributeKind::Attribute,
-        ),
+        "value" | "_value_" => {
+            // Check if _value_ was overwritten
+            lookup_enum_value_default(i_s, add_issue, enum_).unwrap_or_else(|| {
+                LookupDetails::new(
+                    Type::Enum(enum_.clone()),
+                    LookupResult::UnknownName(Inferred::gather_simplified_union(i_s, |add| {
+                        for member in enum_.members.iter() {
+                            add(member.infer_value(i_s, enum_))
+                        }
+                    })),
+                    AttributeKind::Attribute,
+                )
+            })
+        }
         "_ignore_" => LookupDetails::none(),
         _ => lookup_on_enum_instance_fallback(i_s, add_issue, enum_, name),
     }
@@ -412,22 +432,26 @@ pub(crate) fn lookup_on_enum_member_instance<'a>(
                 );
             }
             "value" | "_value_" => {
-                let value = member.value();
-                if value.is_none() {
-                    let result = enum_class.instance().lookup_with_details(
-                        i_s,
-                        add_issue,
-                        name,
-                        LookupKind::OnlyType,
-                    );
-                    if result.lookup.is_some() {
-                        return result;
-                    }
-                }
-                return LookupDetails::new(
-                    Type::Enum(member.enum_.clone()),
-                    LookupResult::UnknownName(member.infer_value(i_s)),
-                    AttributeKind::DefMethod { is_final: false },
+                return lookup_enum_value_default(i_s, add_issue, &member.enum_).unwrap_or_else(
+                    || {
+                        let value = member.value();
+                        if value.is_none() {
+                            let result = enum_class.instance().lookup_with_details(
+                                i_s,
+                                add_issue,
+                                name,
+                                LookupKind::OnlyType,
+                            );
+                            if result.lookup.is_some() {
+                                return result;
+                            }
+                        }
+                        LookupDetails::new(
+                            Type::Enum(member.enum_.clone()),
+                            LookupResult::UnknownName(member.infer_value(i_s)),
+                            AttributeKind::DefMethod { is_final: false },
+                        )
+                    },
                 );
             }
             "_ignore_" => return LookupDetails::none(),

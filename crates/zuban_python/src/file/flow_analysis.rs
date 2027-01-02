@@ -719,7 +719,7 @@ impl FlowAnalysis {
         entries.push(new_entry)
     }
 
-    fn add_initial_name_definition(&self, db: &Database, name: PointLink) {
+    pub fn add_initial_name_definition(&self, db: &Database, name: PointLink) {
         let new_entry = Entry {
             key: FlowKey::Name(name),
             type_: EntryKind::OriginalDeclaration,

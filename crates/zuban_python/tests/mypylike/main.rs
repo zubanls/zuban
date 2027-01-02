@@ -589,7 +589,7 @@ impl TestCase<'_, '_> {
                 }
 
                 let wanted = wanted.iter().fold(String::new(), |a, b| a + b + "\n");
-                let diff = if wanted_cleaned_up.len() > 3 && actual_lines.len() > 3 {
+                let diff = {
                     let wanted_for_diff: Vec<_> =
                         wanted_cleaned_up.iter().map(String::as_str).collect();
                     let actual_for_diff: Vec<_> = actual_lines.iter().map(String::as_str).collect();
@@ -599,8 +599,6 @@ impl TestCase<'_, '_> {
                             .unified_diff()
                             .context_radius(0) // Standard git context lines (default is 3)
                             .to_string()
-                } else {
-                    "".into()
                 };
                 result = Err(anyhow::anyhow!(
                     "\nMismatch:\n\

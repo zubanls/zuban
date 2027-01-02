@@ -2003,7 +2003,7 @@ class Multi2(Y, X): ...  # E: Cannot override writable attribute "x" with a fina
                          # E: Cannot override writable attribute "y" with a final one  [misc]
 
 [case class_ambigous_write]
-from typing import TypeVar, Generic
+from typing import TypeVar, Generic, assert_type
 T = TypeVar("T")
 # from conformance tests (generics_type_erasure.py)
 class Node(Generic[T]):
@@ -3221,3 +3221,21 @@ def nested() -> None:
     def field2(x: int) -> int: ...
     class D:
         field1 = field2("")  # E: Argument 1 to "field2" has incompatible type "str"; expected "int"
+
+[case class_dunder_set_with_self]
+# From GH #726
+from typing import Any, Self
+
+class D:
+    def __set__(self, inst: Any, v: str) -> None: pass
+
+class A:
+    f = D()
+    def __init__(self) -> None:
+        self.f = 's'
+    def other(self, other_self: Self) -> None:
+        self.f = 's'
+        other_self.f = "b"
+
+a = A()
+a.f = 's'

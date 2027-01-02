@@ -39,7 +39,7 @@ use crate::{
         TupleUnpack, UnionType, dataclass_converter_fields_lookup, format_got_expected,
     },
     type_helpers::{
-        ClassLookupOptions, FirstParamKind, Function, GeneratorType, Generics,
+        ClassLookupOptions, FirstParamKind, Function, GeneratorType, Generics, Instance,
         InstanceLookupOptions, LookupDetails, TypeOrClass, cache_class_name, is_private,
     },
 };
@@ -1245,6 +1245,110 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         had_error
     }
 
+    fn check_partials_and_return_is_done(
+        &self,
+        original: &Inferred,
+        from: NodeRef,
+        value: &Inferred,
+        assign_kind: AssignKind,
+        narrow: impl Fn(&Type),
+    ) -> bool {
+        let i_s = self.i_s;
+        if let Some(saved_node_ref) = original.maybe_saved_node_ref(i_s.db) {
+            let point = saved_node_ref.point();
+            let maybe_overwrite_partial = |class_node_ref| {
+                let mut partial_flags = point.partial_flags();
+                if partial_flags.finished {
+                    return false;
+                }
+                let t = value.as_cow_type(i_s);
+                if t.maybe_class(i_s.db)
+                    .is_some_and(|c| c.node_ref == class_node_ref)
+                {
+                    let mut t = t.into_owned();
+                    if t.has_any_with_unknown_type_params(i_s.db) {
+                        saved_node_ref.finish_partial_with_annotation_needed(i_s.db)
+                    } else {
+                        if partial_flags.nullable && !i_s.db.project.strict_optional_partials() {
+                            t.make_optional();
+                            narrow(&t);
+                        }
+                        saved_node_ref.insert_type(t)
+                    }
+                    return true;
+                }
+                if t.is_any() {
+                    partial_flags.finished = true;
+                    // There should never be an error, because we assigned Any.
+                    partial_flags.reported_error = true;
+                    saved_node_ref.set_point(point.set_partial_flags(partial_flags));
+                    return true;
+                }
+                false
+            };
+            let is_done = match point.maybe_specific() {
+                Some(Specific::PartialNone) => {
+                    if let Some(p) = value.maybe_new_nullable_partial_point(i_s, |t| {
+                        self.set_defaultdict_type(saved_node_ref, t)
+                    }) {
+                        saved_node_ref.set_point(p);
+                        return true;
+                    }
+                    let value_t = value.as_cow_type(i_s);
+                    if !matches!(value_t.as_ref(), Type::None) {
+                        if point.partial_flags().finished {
+                            // For --local-partial-types an error was already added
+                            if !self.flags().local_partial_types {
+                                self.check_assignment_type(
+                                    value,
+                                    &Type::None,
+                                    from,
+                                    None,
+                                    assign_kind,
+                                );
+                            }
+                            return true;
+                        }
+                        let new_declaration = value_t
+                            .avoid_implicit_literal_cow(i_s.db)
+                            .simplified_union(i_s, &Type::None);
+                        narrow(&new_declaration);
+                        saved_node_ref.insert_type(new_declaration);
+                    }
+                    true
+                }
+                Some(Specific::PartialList) => {
+                    maybe_overwrite_partial(i_s.db.python_state.list_node_ref())
+                }
+                Some(Specific::PartialDict) => {
+                    maybe_overwrite_partial(i_s.db.python_state.dict_node_ref())
+                }
+                Some(Specific::PartialSet) => {
+                    maybe_overwrite_partial(i_s.db.python_state.set_node_ref())
+                }
+                _ => false,
+            };
+            is_done
+        } else {
+            false
+        }
+    }
+
+    fn set_defaultdict_type(&self, name_node_ref: NodeRef, t: Type) {
+        // It feels very weird that we're saving on the index before the defaultdict
+        // definition, but it seems to be fine since this should either be a `,` for tuple
+        // assignments or a `.` for self assignments or a star_targets / single_target / walrus
+        // that is not used.
+        let save_to = name_node_ref.add_to_node_index(NAME_DEF_TO_DEFAULTDICT_DIFF);
+        debug!("Set defaultdict type to {}", t.format_short(self.i_s.db));
+        debug_assert!(
+            !save_to.point().calculated()
+                || save_to.point().maybe_calculated_and_specific() == Some(Specific::PartialNone),
+            "{save_to:?}"
+        );
+        save_to.insert_type(t)
+    }
+
     fn assign_to_name_def_or_self_name_def<'x>(
         &self,
         name_def: NameDef,
@@ -1301,103 +1405,11 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                     narrow(first_name_link, &declaration_t)
                 }
             };
-        let set_defaultdict_type = |name_node_ref: NodeRef, t: Type| {
-            // It feels very weird that we're saving on the index before the defaultdict
-            // definition, but it seems to be fine since this should either be a `,` for tuple
-            // assignments or a `.` for self assignments or a star_targets / single_target / walrus
-            // that is not used.
-            let save_to = name_node_ref.add_to_node_index(NAME_DEF_TO_DEFAULTDICT_DIFF);
-            debug!("Set defaultdict type to {}", t.format_short(i_s.db));
-            debug_assert!(
-                !save_to.point().calculated()
-                    || save_to.point().maybe_calculated_and_specific()
-                        == Some(Specific::PartialNone),
-                "{save_to:?}"
-            );
-            save_to.insert_type(t)
-        };
         let check_assign_including_partials = |first_index, original: &Inferred, base_class| {
-            if let Some(saved_node_ref) = original.maybe_saved_node_ref(i_s.db) {
-                let point = saved_node_ref.point();
-                let maybe_overwrite_partial = |class_node_ref| {
-                    let mut partial_flags = point.partial_flags();
-                    if partial_flags.finished {
-                        return false;
-                    }
-                    let t = value.as_cow_type(i_s);
-                    if t.maybe_class(i_s.db)
-                        .is_some_and(|c| c.node_ref == class_node_ref)
-                    {
-                        let mut t = t.into_owned();
-                        if t.has_any_with_unknown_type_params(i_s.db) {
-                            saved_node_ref.finish_partial_with_annotation_needed(i_s.db)
-                        } else {
-                            if partial_flags.nullable && !i_s.db.project.strict_optional_partials()
-                            {
-                                t.make_optional();
-                                narrow(PointLink::new(self.file.file_index, first_index), &t);
-                            }
-                            saved_node_ref.insert_type(t)
-                        }
-                        return true;
-                    }
-                    if t.is_any() {
-                        partial_flags.finished = true;
-                        // There should never be an error, because we assigned Any.
-                        partial_flags.reported_error = true;
-                        saved_node_ref.set_point(point.set_partial_flags(partial_flags));
-                        return true;
-                    }
-                    false
-                };
-                let is_done = match point.maybe_specific() {
-                    Some(Specific::PartialNone) => {
-                        if let Some(p) = value.maybe_new_nullable_partial_point(i_s, |t| {
-                            set_defaultdict_type(saved_node_ref, t)
-                        }) {
-                            saved_node_ref.set_point(p);
-                            return;
-                        }
-                        let value_t = value.as_cow_type(i_s);
-                        if !matches!(value_t.as_ref(), Type::None) {
-                            if point.partial_flags().finished {
-                                // For --local-partial-types an error was already added
-                                if !self.flags().local_partial_types {
-                                    self.check_assignment_type(
-                                        value,
-                                        &Type::None,
-                                        from,
-                                        None,
-                                        assign_kind,
-                                    );
-                                }
-                                return;
-                            }
-                            let new_declaration = value_t
-                                .avoid_implicit_literal_cow(i_s.db)
-                                .simplified_union(i_s, &Type::None);
-                            narrow(
-                                PointLink::new(self.file.file_index, first_index),
-                                &new_declaration,
-                            );
-                            saved_node_ref.insert_type(new_declaration);
-                        }
-                        return;
-                    }
-                    Some(Specific::PartialList) => {
-                        maybe_overwrite_partial(i_s.db.python_state.list_node_ref())
-                    }
-                    Some(Specific::PartialDict) => {
-                        maybe_overwrite_partial(i_s.db.python_state.dict_node_ref())
-                    }
-                    Some(Specific::PartialSet) => {
-                        maybe_overwrite_partial(i_s.db.python_state.set_node_ref())
-                    }
-                    _ => false,
-                };
-                if is_done {
-                    return;
-                }
+            if self.check_partials_and_return_is_done(original, from, value, assign_kind, |t| {
+                narrow(PointLink::new(self.file.file_index, first_index), t)
+            }) {
+                return;
             }
             check_assign_to_known_definition(
                 PointLink::new(self.file.file_index, first_index),
@@ -1509,32 +1521,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 // Nothing needed to assign anymore, the original definition was already assigned.
                 return;
             }
-            let original_inf = if let Some(lookup_in_bases) = lookup_self_attribute_in_bases {
-                let lookup_details = lookup_in_bases();
-                if lookup_details.lookup.is_some() {
-                    if lookup_details.attr_kind == AttributeKind::Final
-                        && (self.is_initialized(first_index)
-                            || !self.self_in_init_function(name_def))
-                    {
-                        from.add_issue(
-                            i_s,
-                            IssueKind::CannotAssignToFinal {
-                                name: name_def.as_code().into(),
-                                is_attribute: true,
-                            },
-                        );
-                    } else {
-                        self.assign_name_with_info_from_base_class(
-                            name_def,
-                            from,
-                            assign_kind,
-                            lookup_details,
-                            save,
-                            check_assign_including_partials,
-                        )
-                    }
-                    return;
-                }
+            let original_inf = if lookup_self_attribute_in_bases.is_some() {
                 let Some(class) = self.i_s.current_class() else {
                     recoverable_error!("Expected there to be a class for self attr assignment");
                     return;
@@ -1562,19 +1549,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             }
             check_assign_including_partials(first_index, &original_inf, None)
         } else {
-            if let Some(lookup_in_bases) = lookup_self_attribute_in_bases {
-                let lookup_details = lookup_in_bases();
-                if lookup_details.lookup.is_some() {
-                    return self.assign_name_with_info_from_base_class(
-                        name_def,
-                        from,
-                        assign_kind,
-                        lookup_details,
-                        save,
-                        check_assign_including_partials,
-                    );
-                }
-            } else if let Ok(star_imp) = self.lookup_from_star_import_with_node_index(
+            if let Ok(star_imp) = self.lookup_from_star_import_with_node_index(
                 name_def.as_code(),
                 StarImportResolutionKind::FromAssignment,
                 Some(name_def.index()),
@@ -1614,7 +1589,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             };
             if assign_kind.is_normal_assignment() {
                 if let Some(partial) = new_declaration_value.maybe_new_partial(i_s, |t| {
-                    set_defaultdict_type(NodeRef::new(self.file, name_def.index()), t)
+                    self.set_defaultdict_type(NodeRef::new(self.file, name_def.index()), t)
                 }) {
                     let name_def_index = name_def.index();
                     FLOW_ANALYSIS.with(|fa| {
@@ -1684,112 +1659,6 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         }
     }
 
-    fn assign_name_with_info_from_base_class<'x>(
-        &self,
-        name_def: NameDef,
-        from: NodeRef,
-        assign_kind: AssignKind,
-        base_lookup: LookupDetails<'x>,
-        save: impl FnOnce(NodeIndex, &Inferred),
-        check_assign_including_partials: impl FnOnce(NodeIndex, &Inferred, Option<TypeOrClass<'x>>),
-    ) {
-        let base_inf = base_lookup.lookup.into_inferred();
-        let i_s = self.i_s;
-        match assign_kind {
-            AssignKind::Annotation { specific: reason }
-                if matches!(
-                    base_lookup.class,
-                    TypeOrClass::Class(c)
-                    if c.node_ref == i_s.current_class().unwrap().node_ref
-                ) =>
-            {
-                if reason == Some(Specific::AnnotationOrTypeCommentFinal) {
-                    from.add_issue(self.i_s, IssueKind::CannotRedefineAsFinal);
-                } else if let Some(link) = base_inf
-                    .maybe_saved_node_ref(i_s.db)
-                    .filter(|node_ref| node_ref.maybe_name_def().is_some())
-                {
-                    debug_assert_eq!(link.file_index(), self.file.file_index);
-                    self.add_redefinition_issue(
-                        link.node_index + NAME_DEF_TO_NAME_DIFFERENCE,
-                        name_def.as_code(),
-                        true,
-                        |issue| from.add_issue(i_s, issue),
-                    )
-                }
-            }
-            _ => (),
-        }
-        if base_lookup.attr_kind.is_final() {
-            if let TypeOrClass::Class(c) = base_lookup.class {
-                let name_str = name_def.as_code();
-                // We cannot assign to final only in the case where the original
-                // definition in the parent class was not an assignment like:
-                //
-                //     class Foo:
-                //         x: Final[int]  # Not missing assignment, which is allowed
-                //         y: Final[int]
-                //         def __init__(self) -> None:
-                //             self.x = 1
-                //         def foo(self) -> None:
-                //             self.y = 1  # This is disallowed
-                if !c.lookup_assignment(name_str).is_some_and(|a| {
-                    matches!(a.unpack(), AssignmentContent::WithAnnotation(_, _, None),)
-                }) || !self.self_in_init_function(name_def)
-                {
-                    from.add_issue(
-                        i_s,
-                        match assign_kind {
-                            AssignKind::Annotation {
-                                specific: Some(Specific::AnnotationOrTypeCommentFinal),
-                            } => IssueKind::CannotOverrideFinalAttribute {
-                                name: name_str.into(),
-                                base_class: c.name().into(),
-                            },
-                            _ => IssueKind::CannotAssignToFinal {
-                                name: name_str.into(),
-                                is_attribute: true,
-                            },
-                        },
-                    );
-                } else {
-                    check_assign_including_partials(
-                        name_def.name_index(),
-                        &base_inf,
-                        Some(base_lookup.class),
-                    );
-                }
-            }
-            save(
-                name_def.index(),
-                &Inferred::new_unsaved_complex(ComplexPoint::IndirectFinal(Arc::new(
-                    base_inf.as_type(i_s),
-                ))),
-            );
-        } else {
-            if !base_lookup.attr_kind.is_overwritable() {
-                from.add_issue(
-                    i_s,
-                    IssueKind::PropertyIsReadOnly {
-                        class_name: base_lookup.class.name(i_s.db).into(),
-                        property_name: name_def.as_code().into(),
-                    },
-                );
-            }
-            check_assign_including_partials(
-                name_def.name_index(),
-                &base_inf,
-                Some(base_lookup.class),
-            );
-            // TODO maybe this is needed?
-            //if matches!(assign_kind, AssignKind::Annotation { .. }) {
-            //save(name_def.index(), value);
-            //} else {
-            save(name_def.index(), &base_inf);
-            //}
-        }
-    }
-
     fn self_in_init_function(&self, name_def: NameDef) -> bool {
         func_of_self_symbol(self.file, name_def.name_index())
             .name_def()
@@ -1802,30 +1671,147 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         base: Inferred,
         primary_target: PrimaryTarget,
         name_def: NameDef,
-        from: NodeRef,
         value: &Inferred,
         assign_kind: AssignKind,
+        maybe_self_overwrite: Option<LookupDetails>,
+        save: impl FnOnce(&Inferred),
     ) {
         let i_s = self.i_s;
-        if matches!(assign_kind, AssignKind::Annotation { .. }) {
+        let base = base.as_cow_type(i_s);
+        if matches!(assign_kind, AssignKind::Annotation { .. }) && *base != Type::Self_ {
             self.add_issue(primary_target.index(), IssueKind::InvalidTypeDeclaration);
         }
-        let base = base.as_cow_type(i_s);
         let node_ref = NodeRef::new(self.file, primary_target.index());
-        let save_narrowed = Cell::new(true);
+        if let Some(base_lookup) = &maybe_self_overwrite {
+            match assign_kind {
+                AssignKind::Annotation { specific: reason }
+                    if matches!(
+                        base_lookup.class,
+                        TypeOrClass::Class(c)
+                        if c.node_ref == i_s.current_class().unwrap().node_ref
+                    ) =>
+                {
+                    if reason == Some(Specific::AnnotationOrTypeCommentFinal) {
+                        node_ref.add_issue(self.i_s, IssueKind::CannotRedefineAsFinal);
+                    } else if let Some(base_inf) = base_lookup.lookup.maybe_inferred()
+                        && let Some(link) = base_inf
+                            .maybe_saved_node_ref(i_s.db)
+                            .filter(|node_ref| node_ref.maybe_name_def().is_some())
+                    {
+                        debug_assert_eq!(link.file_index(), self.file.file_index);
+                        self.add_redefinition_issue(
+                            link.node_index + NAME_DEF_TO_NAME_DIFFERENCE,
+                            name_def.as_code(),
+                            true,
+                            |issue| node_ref.add_issue(i_s, issue),
+                        )
+                    }
+                }
+                _ => (),
+            }
+            /*
+            if let Some(original) = base_lookup.lookup.maybe_inferred()
+                && self.check_partials_and_return_is_done(
+                    &*original,
+                    node_ref,
+                    value,
+                    assign_kind,
+                    |_| (),
+                )
+            {
+                return save(&base_lookup.lookup.clone().into_inferred());
+            }
+            */
+            if first_defined_name_of_multi_def(self.file, name_def.name_index()).is_none_or(
+                |first_index| {
+                    base_lookup.attr_kind == AttributeKind::Final
+                        && !self.is_initialized(first_index)
+                },
+            ) {
+                if base_lookup.attr_kind.is_final() {
+                    if let TypeOrClass::Class(c) = base_lookup.class {
+                        let name_str = name_def.as_code();
+                        // We cannot assign to final only in the case where the original
+                        // definition in the parent class was not an assignment like:
+                        //
+                        //     class Foo:
+                        //         x: Final[int]  # Not missing assignment, which is allowed
+                        //         y: Final[int]
+                        //         def __init__(self) -> None:
+                        //             self.x = 1
+                        //         def foo(self) -> None:
+                        //             self.y = 1  # This is disallowed
+                        if !c.lookup_assignment(name_str).is_some_and(|a| {
+                            matches!(a.unpack(), AssignmentContent::WithAnnotation(_, _, None),)
+                        }) || !self.self_in_init_function(name_def)
+                        {
+                            node_ref.add_issue(
+                                i_s,
+                                match assign_kind {
+                                    AssignKind::Annotation {
+                                        specific: Some(Specific::AnnotationOrTypeCommentFinal),
+                                    } => IssueKind::CannotOverrideFinalAttribute {
+                                        name: name_str.into(),
+                                        base_class: c.name().into(),
+                                    },
+                                    _ => IssueKind::CannotAssignToFinal {
+                                        name: name_str.into(),
+                                        is_attribute: true,
+                                    },
+                                },
+                            );
+                        } else {
+                            if let Some(base) = base_lookup.lookup.maybe_inferred() {
+                                self.check_assignment_type(
+                                    value,
+                                    &base.as_cow_type(i_s),
+                                    node_ref,
+                                    None,
+                                    assign_kind,
+                                );
+                            }
+                            FLOW_ANALYSIS.with(|fa| {
+                                fa.add_initial_name_definition(
+                                    self.i_s.db,
+                                    PointLink::new(
+                                        self.file.file_index,
+                                        first_defined_name(self.file, name_def.name_index()),
+                                    ),
+                                )
+                            })
+                        }
+                        save(&base_lookup.lookup.clone().into_inferred());
+                        return;
+                    }
+                    /*
+                        save(
+                            name_def.index(),
+                            &Inferred::new_unsaved_complex(ComplexPoint::IndirectFinal(Arc::new(
+                                base_inf.as_type(i_s),
+                            ))),
+                        );
+                    */
+                }
+            }
+            save(&base_lookup.lookup.clone().into_inferred())
+        } else {
+            save(value)
+        }
+        let should_narrow = Cell::new(true);
         for t in base.iter_with_unpacked_unions(i_s.db) {
             self.check_assign_arbitrary_named_expr_t(
-                from,
                 node_ref,
                 name_def,
-                &save_narrowed,
                 &*base,
                 t,
                 value,
+                assign_kind,
+                &maybe_self_overwrite,
+                |should| should_narrow.set(should_narrow.get() & should),
             )
         }
         if assign_kind.is_normal_assignment()
-            && save_narrowed.get()
+            && should_narrow.get()
             // It seems like on explicit Any Mypy does not narrow
             // TODO it should not narrow on all Any declaration, not just base
             && !matches!(base.as_ref(), Type::Any(AnyCause::Explicit))
@@ -1834,20 +1820,22 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         }
     }
 
+    #[inline]
     fn check_assign_arbitrary_named_expr_t(
         &self,
-        from: NodeRef,
         node_ref: NodeRef,
         name_def: NameDef,
-        save_narrowed: &Cell<bool>,
         base: &Type,
         t: &Type,
         value: &Inferred,
+        assign_kind: AssignKind,
+        maybe_self_overwrite: &Option<LookupDetails>,
+        update_should_narrow: impl Fn(bool),
     ) {
         let name_str = name_def.as_code();
         let i_s = self.i_s;
         let property_is_read_only = |class_name| {
-            from.add_issue(
+            node_ref.add_issue(
                 i_s,
                 IssueKind::PropertyIsReadOnly {
                     class_name,
@@ -1865,9 +1853,27 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         } else {
             Cow::Borrowed(t)
         };
+        let check_compatible_and_return_should_narrow = |on_instance: &Instance, t: &Type| {
+            !self.check_assignment_type(
+                value,
+                t,
+                node_ref,
+                maybe_self_overwrite.as_ref().and_then(|lookup| {
+                    (lookup.class.defined_at()? != on_instance.class.as_link()
+                        // For some reason Mypy behaves differently here. Ideally this clause would
+                        // not exist, but for now we let it be to avoid changing mypy tests
+                        && matches!(
+                            assign_kind,
+                            AssignKind::Annotation { .. } | AssignKind::TypeAlias
+                        ))
+                    .then(|| lookup.class.clone())
+                }),
+                assign_kind,
+            )
+        };
         match &*t {
             Type::Class(c) => {
-                save_narrowed.set(
+                update_should_narrow(
                     c.class(i_s.db)
                         .instance()
                         .check_set_descriptor_and_return_should_narrow(
@@ -1875,8 +1881,9 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                             node_ref,
                             name_def.name(),
                             value,
-                        )
-                        && save_narrowed.get(),
+                            maybe_self_overwrite,
+                            check_compatible_and_return_should_narrow,
+                        ),
                 );
                 return;
             }
@@ -1897,7 +1904,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                         _ => false,
                     };
                     if !is_unknown {
-                        save_narrowed.set(false);
+                        update_should_narrow(false);
                         property_is_read_only(d.class(i_s.db).name().into());
                     }
                 }
@@ -1906,7 +1913,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 {
                     let got = value.as_cow_type(i_s);
                     if !expected.from.is_simple_super_type_of(i_s, &got).bool() {
-                        from.add_issue(
+                        node_ref.add_issue(
                             i_s,
                             IssueKind::IncompatibleDataclassTransformConverterAssignment {
                                 got: got.format_short(i_s.db),
@@ -1915,20 +1922,20 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                         );
                     }
                 } else {
-                    save_narrowed.set(
-                        inst.check_set_descriptor_and_return_should_narrow(
-                            i_s,
-                            node_ref,
-                            name_def.name(),
-                            value,
-                        ) & save_narrowed.get(),
-                    );
+                    update_should_narrow(inst.check_set_descriptor_and_return_should_narrow(
+                        i_s,
+                        node_ref,
+                        name_def.name(),
+                        value,
+                        maybe_self_overwrite,
+                        check_compatible_and_return_should_narrow,
+                    ));
                 }
                 return;
             }
             Type::NamedTuple(nt) => {
                 if nt.search_param(i_s.db, name_def.as_code()).is_some() {
-                    save_narrowed.set(false);
+                    update_should_narrow(false);
                     property_is_read_only(nt.name(i_s.db).into());
                     return;
                 }
@@ -1940,8 +1947,8 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                         .iter()
                         .any(|member| member.name(i_s.db) == name_str) =>
                 {
-                    save_narrowed.set(false);
-                    from.add_issue(
+                    update_should_narrow(false);
+                    node_ref.add_issue(
                         i_s,
                         IssueKind::CannotAssignToFinal {
                             is_attribute: true,
@@ -1953,8 +1960,8 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 _ => (),
             },
             Type::Super { .. } => {
-                save_narrowed.set(false);
-                from.add_issue(i_s, IssueKind::InvalidAssignmentTarget);
+                update_should_narrow(false);
+                node_ref.add_issue(i_s, IssueKind::InvalidAssignmentTarget);
                 return;
             }
             Type::None if i_s.should_ignore_none_in_untyped_context() => return,
@@ -1970,7 +1977,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 i_s,
                 name_str,
                 ClassLookupOptions::new(&|issue| {
-                    save_narrowed.set(false);
+                    update_should_narrow(false);
                     node_ref.add_issue(i_s, issue)
                 })
                 .with_origin(ApplyClassDescriptorsOrigin::AssignToClass),
@@ -1978,7 +1985,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             if let Some(inf) = lookup_details.lookup.maybe_inferred()
                 && inf.as_cow_type(i_s).is_func_or_overload_not_any_callable()
             {
-                from.add_issue(i_s, IssueKind::CannotAssignToAMethod);
+                node_ref.add_issue(i_s, IssueKind::CannotAssignToAMethod);
             }
             lookup = lookup_details.lookup;
             attr_kind = lookup_details.attr_kind;
@@ -1999,7 +2006,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         let inf = lookup.into_inferred();
         let mut declaration_t = inf.as_cow_type(i_s);
         if attr_kind == AttributeKind::Final {
-            from.add_issue(
+            node_ref.add_issue(
                 i_s,
                 IssueKind::CannotAssignToFinal {
                     is_attribute: !matches!(&*t, Type::Module(_)),
@@ -2007,18 +2014,11 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 },
             );
             declaration_t = Cow::Owned(declaration_t.into_owned().avoid_implicit_literal(i_s.db));
-            save_narrowed.set(false);
+            update_should_narrow(false);
         }
-        declaration_t.error_if_not_assignable(
-            i_s,
-            value,
-            |issue| from.add_issue(i_s, issue),
-            |error_types| {
-                save_narrowed.set(false);
-                let ErrorStrs { expected, got } = error_types.as_boxed_strs(i_s.db);
-                Some(IssueKind::IncompatibleAssignment { got, expected })
-            },
-        );
+        let had_error =
+            self.check_assignment_type(value, &declaration_t, node_ref, None, assign_kind);
+        update_should_narrow(!had_error)
     }
 
     fn assign_single_target(
@@ -2035,22 +2035,31 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 self.assign_to_name_def(name_def, from, value, assign_kind, save);
             }
             Target::NameExpression(primary_target, name_def) => {
+                let mut maybe_self_overwrite = None;
                 if self.is_self(primary_target.first()) {
                     // TODO The func should ALWAYS exist, this is just a bug at the moment.
                     if let Some(func) = i_s.current_function()
                         && let FirstParamKind::Self_ = func.first_param_kind(self.i_s)
                         && let Some(in_class) = func.parent_class(self.i_s.db)
                     {
-                        self.check_self_assign(
-                            in_class,
-                            primary_target,
-                            name_def,
-                            from,
-                            value,
-                            assign_kind,
-                            save,
+                        let lookup = in_class.instance().lookup(
+                            i_s,
+                            name_def.as_code(),
+                            InstanceLookupOptions::new(&|issue| from.add_issue(i_s, issue))
+                                .with_skip_first_self_variables(),
                         );
-                        return;
+                        if lookup.lookup.is_none() {
+                            return self.check_self_assign(
+                                in_class,
+                                primary_target,
+                                name_def,
+                                from,
+                                value,
+                                assign_kind,
+                                save,
+                            );
+                        }
+                        maybe_self_overwrite = Some(lookup);
                     }
                 }
                 let base = self.infer_primary_target_or_atom(primary_target.first());
@@ -2058,11 +2067,11 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                     base,
                     primary_target,
                     name_def,
-                    from,
                     value,
                     assign_kind,
+                    maybe_self_overwrite,
+                    |inf| save(name_def.index(), inf),
                 );
-                save(name_def.index(), value);
             }
             Target::IndexExpression(primary_target) => {
                 let base = self.infer_primary_target_or_atom(primary_target.first());
