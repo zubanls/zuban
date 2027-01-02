@@ -995,6 +995,18 @@ impl<'a> Matcher<'a> {
                     matches.into()
                 }
                 _ => {
+                    if args.is_empty() {
+                        if on_type_error.is_some() {
+                            let s = on_type_error
+                                .and_then(|on_type_error| {
+                                    (on_type_error.generate_diagnostic_string)(func_like, i_s.db)
+                                })
+                                .map(|s| format!(" for {s}").into())
+                                .unwrap_or_else(|| Box::from(""));
+                            add_issue(IssueKind::TooFewArguments(s));
+                        }
+                        return SignatureMatch::False { similar: false };
+                    }
                     for arg in args.iter() {
                         let inferred = match arg.infer(&mut ResultContext::Unknown) {
                             InferredArg::Inferred(inferred) => {

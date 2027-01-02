@@ -178,6 +178,25 @@ def run(func: Callable[P, None], *args: P.args, **kwargs: P.kwargs):
         **kwargs  # E: Argument 2 to "with_args_kwargs" has incompatible type "**P.kwargs"; expected "int"
     )
 
+[case param_spec_insufficient_args]
+from typing_extensions import ParamSpec
+from typing import Callable
+
+_P = ParamSpec("_P")
+
+def run(predicate: Callable[_P, None], *args: _P.args, **kwargs: _P.kwargs) -> None:
+    predicate()  # E: Too few arguments
+    predicate(*args)  # E: ParamSpec arguments must be of types "*_P.args, **_P.kwargs"
+    predicate(**kwargs)  # E: Argument 1 has incompatible type "**_P.kwargs"; expected "_P.kwargs"
+    predicate(*args, **kwargs)
+
+def fn() -> None: ...
+def fn_args(x: int) -> None: ...
+
+run(fn)
+run(fn_args, 1)
+run(fn_args, x=1)
+
 [case param_spec_any_inheritance]
 from typing import ParamSpec, Generic, Callable
 _P = ParamSpec("_P")
