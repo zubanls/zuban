@@ -1712,6 +1712,8 @@ fn initialize_typed_dict_members(db: &Database, cls: &Class, td_infos: DeferredT
     let mut typed_dict_members = TypedDictMemberGatherer::default();
     let mut extra_items = None;
     let args = cls.as_node().arguments();
+    let file = cls.node_ref.file;
+    let i_s = &InferenceState::new(db, file).with_class_context(cls);
     if let Some(args) = args {
         for (i, base) in cls
             .use_cached_class_infos(db)
@@ -1741,13 +1743,11 @@ fn initialize_typed_dict_members(db: &Database, cls: &Class, td_infos: DeferredT
                 if m.extra_items.is_some() {
                     extra_items = m.extra_items.clone()
                 }
-                typed_dict_members.merge(db, node_ref, &m.named);
+                typed_dict_members.merge(i_s, node_ref, &m.named);
             }
         }
     }
     debug!("Start TypedDict members calculation for {:?}", cls.name());
-    let file = cls.node_ref.file;
-    let i_s = &InferenceState::new(db, file).with_class_context(cls);
     find_stmt_typed_dict_types(
         i_s,
         file,

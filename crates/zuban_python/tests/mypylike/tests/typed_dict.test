@@ -1135,6 +1135,42 @@ class F5(F1):
 class F6(F1):
     c: ReadOnly[NotRequired[int]]  # E: Overwriting TypedDict field "c" while extending
 
+[case typed_dict_same_key_inherited_via_multiple_bases]
+from typing import TypedDict
+
+class A(TypedDict):
+    x: int
+
+class B(A):
+    y: int
+
+class C(A):
+    z: int
+
+class D(B, C):  # OK
+    pass
+
+class E(TypedDict):
+    x: str
+
+class F(A, E):  # E: Overwriting TypedDict field "x" while merging
+    pass
+
+from typing import Generic, TypeVar
+T = TypeVar("T")
+
+class G(TypedDict, Generic[T]):
+    x: list[T]
+
+class H(G[int]):
+    y: int
+
+class I(G[int]):
+    z: int
+
+class J(H, I):  # OK
+    pass
+
 [case typed_dict_readonly_update]
 # Copied from conformance tests (typeddicts_readonly_update.py)
 from typing import Never, NotRequired, TypedDict, ReadOnly
