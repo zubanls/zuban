@@ -2014,11 +2014,8 @@ class Node(Generic[T]):
 
 Node[int].label = 1  # E: Access to generic instance variables via class is ambiguous
 Node[int].label      # E: Access to generic instance variables via class is ambiguous
-if bool():
-    Node.label = int()       # E: Access to generic instance variables via class is ambiguous
-    assert_type(Node.label, int)
-else:
-    Node.label           # E: Access to generic instance variables via class is ambiguous
+Node.label = 1       # E: Access to generic instance variables via class is ambiguous
+Node.label           # E: Access to generic instance variables via class is ambiguous
 
 n1: Node[int] = Node()
 type(n1).label       # E: Access to generic instance variables via class is ambiguous

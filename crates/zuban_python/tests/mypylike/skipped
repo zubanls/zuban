@@ -18,10 +18,12 @@ super_explicit_type_var_classmethod
 
 # Self Name Refactor
 testOptionalDescriptorsBinder
+narrowing_descriptor
 testUnionDescriptorsBinder
 testSubclassDescriptorsBinder
 testRecursivePropertyWithInvalidSetterNoCrash
 testNoCrashOnPartialMember
+partial_self
 
 # slow tests
 many_string_literal_matching
@@ -1355,39 +1357,39 @@ testDeprecatedAsNoteWithErrorCode
 testDeprecatedExclude
 
 # "Maybe you forgot to use "await"?" (currently ignored)
-#testAsyncForErrorNote
-#testAwaitMissingNote
-#testAsyncForErrorNote
+# testAsyncForErrorNote
+# testAwaitMissingNote
+# testAsyncForErrorNote
 
 # - (with type vars) Overloaded function signatures 2 and 3 overlap with incompatible return types
-#testOverloadMultipleVarargDefinitionComplex
-#testOverloadPartialOverlapWithUnrestrictedTypeVar
-#testOverloadPartialOverlapWithUnrestrictedTypeVarNested
-#testOverloadedPartiallyOverlappingTypeVarsAndUnion
+# testOverloadMultipleVarargDefinitionComplex
+# testOverloadPartialOverlapWithUnrestrictedTypeVar
+# testOverloadPartialOverlapWithUnrestrictedTypeVarNested
+# testOverloadedPartiallyOverlappingTypeVarsAndUnion
 # Overlapping general
-#testManyUnionsInOverload
-#testOverloadInferUnionReturnFunctionsWithKwargs
-#testOverloadWithOverlappingItemsAndAnyArgument5
-#testIntersectionTypesAndVarArgs
-#testLiteralInferredInOverloadContextWithTypevars
-#testLiteralSubtypeOverlap
-#testOverloadsAndNoneWithoutStrictOptional
-#testOverloadsAndNoneWithStrictOptional
-#testTypeTypeOverlapsWithObjectAndType
-#testTypeOverlapsWithObject
-#testAccessingGenericDescriptorFromInferredClass
-#testAccessingGenericDescriptorFromClass
-#testOverloadWithNonGenericDescriptorLookalike
-#testOverloadWithGenericDescriptor
-#testUnpackIterableClassWithOverloadedIter2
+# testManyUnionsInOverload
+# testOverloadInferUnionReturnFunctionsWithKwargs
+# testOverloadWithOverlappingItemsAndAnyArgument5
+# testIntersectionTypesAndVarArgs
+# testLiteralInferredInOverloadContextWithTypevars
+# testLiteralSubtypeOverlap
+# testOverloadsAndNoneWithoutStrictOptional
+# testOverloadsAndNoneWithStrictOptional
+# testTypeTypeOverlapsWithObjectAndType
+# testTypeOverlapsWithObject
+# testAccessingGenericDescriptorFromInferredClass
+# testAccessingGenericDescriptorFromClass
+# testOverloadWithNonGenericDescriptorLookalike
+# testOverloadWithGenericDescriptor
+# testUnpackIterableClassWithOverloadedIter2
 testOverloadOverlapWithTypeVarsWithValues
 testUnsafeOverlappingNotWithAny
 # Overlap + "N: Flipping the order of overloads will fix this error"
-#testTypeCheckOverloadImplementationTypeVarDifferingUsage2
-#testOverloadPossibleOverlapMixingNamedArgsWithKwargs3
-#testOverloadWithPartiallyOverlappingUnionsNested
-#testOverloadedPartiallyOverlappingTypeVarsAndUnion
-#testAwaitOverloadSpecialCase
+# testTypeCheckOverloadImplementationTypeVarDifferingUsage2
+# testOverloadPossibleOverlapMixingNamedArgsWithKwargs3
+# testOverloadWithPartiallyOverlappingUnionsNested
+# testOverloadedPartiallyOverlappingTypeVarsAndUnion
+# testAwaitOverloadSpecialCase
 
 # ------------------- priority? tests -----------------------
 

@@ -1709,6 +1709,19 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 }
                 _ => (),
             }
+            /*
+            if let Some(original) = base_lookup.lookup.maybe_inferred()
+                && self.check_partials_and_return_is_done(
+                    &*original,
+                    node_ref,
+                    value,
+                    assign_kind,
+                    |_| (),
+                )
+            {
+                return save(&base_lookup.lookup.clone().into_inferred());
+            }
+            */
             if first_defined_name_of_multi_def(self.file, name_def.name_index()).is_none_or(
                 |first_index| {
                     base_lookup.attr_kind == AttributeKind::Final
@@ -1784,21 +1797,21 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         } else {
             save(value)
         }
-        let save_narrowed = Cell::new(true);
+        let should_narrow = Cell::new(true);
         for t in base.iter_with_unpacked_unions(i_s.db) {
             self.check_assign_arbitrary_named_expr_t(
                 node_ref,
                 name_def,
-                &save_narrowed,
                 &*base,
                 t,
                 value,
                 assign_kind,
                 &maybe_self_overwrite,
+                |should| should_narrow.set(should_narrow.get() & should),
             )
         }
         if assign_kind.is_normal_assignment()
-            && save_narrowed.get()
+            && should_narrow.get()
             // It seems like on explicit Any Mypy does not narrow
             // TODO it should not narrow on all Any declaration, not just base
             && !matches!(base.as_ref(), Type::Any(AnyCause::Explicit))
@@ -1812,12 +1825,12 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         &self,
         node_ref: NodeRef,
         name_def: NameDef,
-        save_narrowed: &Cell<bool>,
         base: &Type,
         t: &Type,
         value: &Inferred,
         assign_kind: AssignKind,
         maybe_self_overwrite: &Option<LookupDetails>,
+        update_should_narrow: impl Fn(bool),
     ) {
         let name_str = name_def.as_code();
         let i_s = self.i_s;
@@ -1860,7 +1873,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         };
         match &*t {
             Type::Class(c) => {
-                save_narrowed.set(
+                update_should_narrow(
                     c.class(i_s.db)
                         .instance()
                         .check_set_descriptor_and_return_should_narrow(
@@ -1870,8 +1883,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                             value,
                             maybe_self_overwrite,
                             check_compatible_and_return_should_narrow,
-                        )
-                        && save_narrowed.get(),
+                        ),
                 );
                 return;
             }
@@ -1892,7 +1904,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                         _ => false,
                     };
                     if !is_unknown {
-                        save_narrowed.set(false);
+                        update_should_narrow(false);
                         property_is_read_only(d.class(i_s.db).name().into());
                     }
                 }
@@ -1910,22 +1922,20 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                         );
                     }
                 } else {
-                    save_narrowed.set(
-                        inst.check_set_descriptor_and_return_should_narrow(
-                            i_s,
-                            node_ref,
-                            name_def.name(),
-                            value,
-                            maybe_self_overwrite,
-                            check_compatible_and_return_should_narrow,
-                        ) & save_narrowed.get(),
-                    );
+                    update_should_narrow(inst.check_set_descriptor_and_return_should_narrow(
+                        i_s,
+                        node_ref,
+                        name_def.name(),
+                        value,
+                        maybe_self_overwrite,
+                        check_compatible_and_return_should_narrow,
+                    ));
                 }
                 return;
             }
             Type::NamedTuple(nt) => {
                 if nt.search_param(i_s.db, name_def.as_code()).is_some() {
-                    save_narrowed.set(false);
+                    update_should_narrow(false);
                     property_is_read_only(nt.name(i_s.db).into());
                     return;
                 }
@@ -1937,7 +1947,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                         .iter()
                         .any(|member| member.name(i_s.db) == name_str) =>
                 {
-                    save_narrowed.set(false);
+                    update_should_narrow(false);
                     node_ref.add_issue(
                         i_s,
                         IssueKind::CannotAssignToFinal {
@@ -1950,7 +1960,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 _ => (),
             },
             Type::Super { .. } => {
-                save_narrowed.set(false);
+                update_should_narrow(false);
                 node_ref.add_issue(i_s, IssueKind::InvalidAssignmentTarget);
                 return;
             }
@@ -1967,7 +1977,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 i_s,
                 name_str,
                 ClassLookupOptions::new(&|issue| {
-                    save_narrowed.set(false);
+                    update_should_narrow(false);
                     node_ref.add_issue(i_s, issue)
                 })
                 .with_origin(ApplyClassDescriptorsOrigin::AssignToClass),
@@ -2004,11 +2014,11 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 },
             );
             declaration_t = Cow::Owned(declaration_t.into_owned().avoid_implicit_literal(i_s.db));
-            save_narrowed.set(false);
+            update_should_narrow(false);
         }
         let had_error =
             self.check_assignment_type(value, &declaration_t, node_ref, None, assign_kind);
-        save_narrowed.set(!had_error)
+        update_should_narrow(!had_error)
     }
 
     fn assign_single_target(

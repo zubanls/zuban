@@ -531,3 +531,28 @@ def f2() -> None:
 [case empty_tuple_call_should_not_need_type_annotation]
 x1 = (1, tuple())
 x2 = [(1, tuple())]
+
+[case partial_self]
+from typing import assert_type
+class C:
+    z = None
+    def __init__(self) -> None:
+        self.z = 1
+
+assert_type(C().z, int | None)
+
+class D:
+    def __init__(self, a) -> None:
+        self.z = None
+        if a:
+            self.z = 1
+
+assert_type(D(1).z, int | None)
+
+class Base:
+    z = None
+class Sub(Base):
+    def __init__(self) -> None:
+        self.z = 1  # E: Incompatible types in assignment (expression has type "int", variable has type "None")
+
+assert_type(Sub().z, None)
