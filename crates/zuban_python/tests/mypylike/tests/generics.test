@@ -1757,6 +1757,25 @@ def f[
 ](self, b: B = False, s: S = "") -> None:
         pass
 
+[case type_var_default_must_be_one_of_constraints_not_subclass]
+from typing import TypeVar
+
+class B: ...
+class C: ...
+class D(C): ...
+
+T = TypeVar("T", B, C, default=D)  # E: TypeVar default must be one of the constraint types
+T2 = TypeVar("T2", B, C, default=C)
+
+def f[U: (B, C) = D](x: U) -> None: ...  # E: TypeVar default must be one of the constraint types
+def g[U: (B, C) = C](x: U) -> None: ...
+
+class ClassT[V: (B, C) = D]: ...  # E: TypeVar default must be one of the constraint types
+class ClassU[V: (B, C) = C]: ...
+
+type TA[V: (B, C) = D] = list[V]  # E: TypeVar default must be one of the constraint types
+type TB[V: (B, C) = C] = list[V]
+
 [case no_crash_on_self_access_for_class_with_type_var_values]
 import typing
 T = typing.TypeVar("T", str, bytes)
