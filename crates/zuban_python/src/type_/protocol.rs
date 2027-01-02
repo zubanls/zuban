@@ -300,7 +300,9 @@ impl<'db: 'a, 'a> Class<'a> {
                             match_result &= m;
 
                             let proto_setter_type = protocol_lookup_details.attr_kind.property_setter_type();
-                            if other_setter_type.is_some() || proto_setter_type.is_some() {
+                            if !protocol_lookup_details.attr_kind.is_read_only_property()
+                                && (other_setter_type.is_some() || proto_setter_type.is_some())
+                            {
                                 let o_t = other_setter_type.unwrap_or(&t2);
                                 let p_t = proto_setter_type.unwrap_or(&protocol_t);
                                 if !p_t.is_sub_type_of(i_s, matcher, o_t).bool() {

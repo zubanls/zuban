@@ -970,3 +970,45 @@ assert_type(box(d, float), list[float])
 s = [""]
 assert_type(box(s, str), list[str])
 assert_type(box([""], str), list[str])
+
+[case read_only_protocol_property_ignores_setter_of_class]
+from typing import Protocol
+
+class HasX(Protocol):
+    @property
+    def x(self) -> float: ...
+
+class A:
+    @property
+    def x(self) -> int: return 1
+    @x.setter
+    def x(self, value: str) -> None: ...
+
+class B:
+    @property
+    def x(self) -> str: return ""
+    @x.setter
+    def x(self, value: str) -> None: ...
+
+def f(obj: HasX) -> None: ...
+f(A())
+f(B())  # E: Argument 1 to "f" has incompatible type "B"; expected "HasX" \
+        # N: Following member(s) of "B" have conflicts: \
+        # N:     x: expected "float", got "str"
+
+[case settable_protocol_attribute_still_checks_setter_of_class]
+from typing import Protocol
+
+class HasX(Protocol):
+    x: float
+
+class A:
+    @property
+    def x(self) -> float: return 1.0
+    @x.setter
+    def x(self, value: str) -> None: ...
+
+def f(obj: HasX) -> None: ...
+f(A())  # E: Argument 1 to "f" has incompatible type "A"; expected "HasX" \
+        # N: Following member(s) of "A" have conflicts: \
+        # N:     x: expected setter type "float", got "str"
