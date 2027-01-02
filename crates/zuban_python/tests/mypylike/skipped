@@ -22,7 +22,6 @@ testUnionDescriptorsBinder
 testSubclassDescriptorsBinder
 testRecursivePropertyWithInvalidSetterNoCrash
 testNoCrashOnPartialMember
-enum_ensure_valid_value
 
 # slow tests
 many_string_literal_matching
