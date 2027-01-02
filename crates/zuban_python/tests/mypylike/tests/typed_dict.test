@@ -1136,6 +1136,7 @@ class F6(F1):
     c: ReadOnly[NotRequired[int]]  # E: Overwriting TypedDict field "c" while extending
 
 [case typed_dict_same_key_inherited_via_multiple_bases]
+# From GH #741
 from typing import TypedDict
 
 class A(TypedDict):

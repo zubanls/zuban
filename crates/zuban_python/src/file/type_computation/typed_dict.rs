@@ -496,20 +496,16 @@ impl TypedDictMemberGatherer {
         }
     }
 
-    pub fn merge(&mut self, i_s: &InferenceState, node_ref: NodeRef, slice: &[TypedDictMember]) {
+    pub fn merge(&mut self, db: &Database, node_ref: NodeRef, slice: &[TypedDictMember]) {
         for to_add in slice.iter() {
-            let key = to_add.name.as_str(i_s.db);
-            if let Some(current) = self
-                .members
-                .iter_mut()
-                .find(|m| m.name.as_str(i_s.db) == key)
-            {
+            let key = to_add.name.as_str(db);
+            if let Some(current) = self.members.iter_mut().find(|m| m.name.as_str(db) == key) {
                 let is_same_member = current.required == to_add.required
                     && current.read_only == to_add.read_only
-                    && current.type_.is_simple_same_type(i_s, &to_add.type_).bool();
+                    && current.type_.is_equal_type(db, &to_add.type_);
                 if !is_same_member {
                     node_ref.add_type_issue(
-                        i_s.db,
+                        db,
                         IssueKind::TypedDictOverwritingKeyWhileMerging { key: key.into() },
                     );
                 }
