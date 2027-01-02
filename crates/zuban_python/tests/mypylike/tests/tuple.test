@@ -706,3 +706,17 @@ def f(
     assert_type(check(d), int)
     assert_type(check(e), int)
     assert_type(check(f), int)
+
+[case tuple_display_with_starred_list_is_unpacked_tuple]
+from typing import Tuple, Unpack
+x: Tuple[int, Unpack[Tuple[int, ...]]] = ()  # E: Incompatible types in assignment (expression has type "tuple[()]", variable has type "tuple[int, Unpack[Tuple[int, ...]]]")
+y: Tuple[int, Unpack[Tuple[int, ...]]] = (1, 2)
+z: Tuple[int, Unpack[Tuple[int, ...]]] = (1,)
+w: Tuple[int, Unpack[Tuple[int, ...]]] = (1, *[2, 3, 4])
+t: Tuple[int, Unpack[Tuple[int, ...]]] = (1, *(2, 3, 4))
+
+def f(i: int, s: str, l: list[int]):
+    reveal_type((i, *l))  # N: Revealed type is "tuple[int, Unpack[Tuple[int, ...]]]"
+    reveal_type((*l, i))  # N: Revealed type is "tuple[Unpack[Tuple[int, ...]], int]"
+    reveal_type((*l,))  # N: Revealed type is "tuple[int, ...]"
+    reveal_type((i, *l, s))  # N: Revealed type is "tuple[int, Unpack[Tuple[int, ...]], str]"
