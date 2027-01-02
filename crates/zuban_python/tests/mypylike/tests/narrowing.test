@@ -2577,7 +2577,7 @@ def f(x: list[int | str]):
 
 [case narrowing_descriptor]
 # Copied from the test testOptionalDescriptorsBinder and expanded
-from typing import Type, TypeVar, Optional
+from typing import Type, TypeVar, Optional, assert_type
 T = TypeVar('T')
 
 class IntDescr:
@@ -2590,9 +2590,9 @@ class C:
     def meth_spec(self) -> None:
         if self.spec is None:
             self.spec = 0
-        reveal_type(self.spec)  # N: Revealed type is "builtins.int"
+        assert_type(self.spec, int)
 
 x = C()
 if x.spec is None:
     x.spec = 1
-reveal_type(x.spec)
+assert_type(x.spec, int)

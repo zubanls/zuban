@@ -146,9 +146,14 @@ impl<'a> Instance<'a> {
                     .into_maybe_inferred()
                 {
                     let inst = self.as_inferred(i_s);
-                    calculate_set_descriptor(i_s, from, __set__, inst, value);
-                    // Return an error regardless so it does not get narrowed.
-                    return false;
+                    let dunder_get = descriptor.instance().bind_dunder_get(
+                        i_s,
+                        |_| false,
+                        self.class.as_type(i_s.db),
+                    );
+                    return calculate_set_descriptor_and_return_should_narrow(
+                        i_s, from, __set__, inst, value, dunder_get,
+                    );
                 } else if let Some(inf) = descriptor.instance().bind_dunder_get(
                     i_s,
                     |issue| from.add_issue(i_s, issue),
@@ -685,13 +690,14 @@ impl<'a> Instance<'a> {
     }
 }
 
-fn calculate_set_descriptor(
+fn calculate_set_descriptor_and_return_should_narrow(
     i_s: &InferenceState,
     from: NodeRef,
     set_method: Inferred,
     instance: Inferred,
     value: &Inferred,
-) {
+    dunder_get: Option<Inferred>,
+) -> bool {
     set_method.execute_with_details(
         i_s,
         &CombinedArgs::new(
@@ -714,6 +720,17 @@ fn calculate_set_descriptor(
             }
         }),
     );
+    match &*set_method.as_cow_type(i_s) {
+        Type::Callable(c) => {
+            c.second_positional_type().is_some_and(|set_t| {
+                // Even though it's theoretically unsafe Mypy allows narrowing if the types match
+                dunder_get.is_some_and(|dunder_get| {
+                    dunder_get.as_cow_type(i_s).is_equal_type(i_s.db, &set_t)
+                })
+            })
+        }
+        _ => false,
+    }
 }
 
 enum FoundOnClass<'a> {

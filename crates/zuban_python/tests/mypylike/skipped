@@ -17,11 +17,8 @@ super_explicit_type_var_method
 super_explicit_type_var_classmethod
 
 # Self Name Refactor
-testOptionalDescriptorsBinder
-narrowing_descriptor
-testUnionDescriptorsBinder
-testSubclassDescriptorsBinder
 testRecursivePropertyWithInvalidSetterNoCrash
+# Partial regressions from the "Self Name Refactor"
 testNoCrashOnPartialMember
 partial_self
 
