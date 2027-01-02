@@ -1249,10 +1249,9 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         &self,
         original: &Inferred,
         from: NodeRef,
-        first_index: NodeIndex,
         value: &Inferred,
         assign_kind: AssignKind,
-        narrow: impl Fn(PointLink, &Type),
+        narrow: impl Fn(&Type),
     ) -> bool {
         let i_s = self.i_s;
         if let Some(saved_node_ref) = original.maybe_saved_node_ref(i_s.db) {
@@ -1272,7 +1271,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                     } else {
                         if partial_flags.nullable && !i_s.db.project.strict_optional_partials() {
                             t.make_optional();
-                            narrow(PointLink::new(self.file.file_index, first_index), &t);
+                            narrow(&t);
                         }
                         saved_node_ref.insert_type(t)
                     }
@@ -1313,10 +1312,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                         let new_declaration = value_t
                             .avoid_implicit_literal_cow(i_s.db)
                             .simplified_union(i_s, &Type::None);
-                        narrow(
-                            PointLink::new(self.file.file_index, first_index),
-                            &new_declaration,
-                        );
+                        narrow(&new_declaration);
                         saved_node_ref.insert_type(new_declaration);
                     }
                     true
@@ -1410,14 +1406,9 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                 }
             };
         let check_assign_including_partials = |first_index, original: &Inferred, base_class| {
-            if self.check_partials_and_return_is_done(
-                original,
-                from,
-                first_index,
-                value,
-                assign_kind,
-                &narrow,
-            ) {
+            if self.check_partials_and_return_is_done(original, from, value, assign_kind, |t| {
+                narrow(PointLink::new(self.file.file_index, first_index), t)
+            }) {
                 return;
             }
             check_assign_to_known_definition(
