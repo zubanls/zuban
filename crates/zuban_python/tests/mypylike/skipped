@@ -23,7 +23,6 @@ testSubclassDescriptorsBinder
 testRecursivePropertyWithInvalidSetterNoCrash
 testNoCrashOnPartialMember
 enum_ensure_valid_value
-protocol_assign_to_classvar
 
 # slow tests
 many_string_literal_matching

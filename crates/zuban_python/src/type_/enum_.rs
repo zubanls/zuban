@@ -348,15 +348,25 @@ pub(crate) fn lookup_on_enum_instance<'a>(
     name: &str,
 ) -> LookupDetails<'a> {
     match name {
-        "value" | "_value_" => LookupDetails::new(
-            Type::Enum(enum_.clone()),
-            LookupResult::UnknownName(Inferred::gather_simplified_union(i_s, |add| {
-                for member in enum_.members.iter() {
-                    add(member.infer_value(i_s, enum_))
-                }
-            })),
-            AttributeKind::Attribute,
-        ),
+        "value" | "_value_" => {
+            // Check if _value_ was overwritten
+            let lookup = lookup_on_enum_instance_fallback(i_s, add_issue, enum_, "_value_");
+            if lookup.lookup.is_some()
+                && let Some(defined_at) = lookup.class.defined_at()
+                && defined_at.file != i_s.db.python_state.enum_file().file_index()
+            {
+                return lookup;
+            }
+            LookupDetails::new(
+                Type::Enum(enum_.clone()),
+                LookupResult::UnknownName(Inferred::gather_simplified_union(i_s, |add| {
+                    for member in enum_.members.iter() {
+                        add(member.infer_value(i_s, enum_))
+                    }
+                })),
+                AttributeKind::Attribute,
+            )
+        }
         "_ignore_" => LookupDetails::none(),
         _ => lookup_on_enum_instance_fallback(i_s, add_issue, enum_, name),
     }

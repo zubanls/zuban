@@ -120,7 +120,9 @@ impl<'a> Instance<'a> {
             add_attribute_error(i_s, from, &t, &t, name_str);
             return false;
         };
-        if inf.maybe_saved_specific(i_s.db) == Some(Specific::AnnotationOrTypeCommentClassVar) {
+        if inf.maybe_saved_specific(i_s.db) == Some(Specific::AnnotationOrTypeCommentClassVar)
+            && !lookup_details.class.is_protocol(i_s.db)
+        {
             add_issue(IssueKind::CannotAssignToClassVarViaInstance {
                 name: name_str.into(),
             });
