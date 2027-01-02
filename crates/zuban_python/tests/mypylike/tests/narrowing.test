@@ -1870,6 +1870,40 @@ def f(cls: type[int], x: int | str | bytes) -> None:
     if not isinstance(x, int | cls):
         reveal_type(x)  # N: Revealed type is "str | bytes"
 
+[case isinstance_negative_with_tuple_variable_of_classes]
+integer_types = (int, str)
+
+def f(x: int | str | bytes) -> None:
+    if not isinstance(x, integer_types):
+        reveal_type(x)  # N: Revealed type is "bytes"
+
+[case isinstance_negative_with_name_rebound_to_type_of_class]
+def f(cls: type[int], x: int | str, c: bool) -> None:
+    v = int
+    if c:
+        v = cls
+    if not isinstance(x, v):
+        reveal_type(x)  # N: Revealed type is "int | str"
+
+[case isinstance_negative_with_name_rebound_in_loop]
+def f(cls: type[int], x: int | str) -> None:
+    v = int
+    for _ in range(2):
+        if not isinstance(x, v):
+            reveal_type(x)  # N: Revealed type is "int | str"
+        v = cls
+
+[case isinstance_negative_with_namedtuple_class]
+from collections import namedtuple
+
+FieldInfo = namedtuple("FieldInfo", ("name", "index"))
+
+class Variable: ...
+
+def f(x: Variable | FieldInfo) -> None:
+    if not isinstance(x, FieldInfo):
+        reveal_type(x)  # N: Revealed type is "__main__.Variable"
+
 [case narrowing_with_simple_type_var_fallback]
 from typing import overload, Protocol
 

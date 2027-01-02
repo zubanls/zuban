@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use parsa_python_cst::{
-    AtomContent, Expression, ExpressionContent, ExpressionPart, NamedExpression, NodeIndex,
-    StarLikeExpression, StarLikeExpressionIterator,
+    Atom, AtomContent, Expression, ExpressionContent, ExpressionPart, NamedExpression, NodeIndex,
+    Primary, PrimaryContent, PrimaryOrAtom, StarLikeExpression, StarLikeExpressionIterator,
 };
 
 use crate::{
@@ -24,6 +24,7 @@ impl Inference<'_, '_, '_> {
             inference: self,
             add_issue: &|index, kind| self.add_issue(index, kind),
             exact_only: false,
+            assignment_depth: 0,
         }
         .isinstance_or_issubclass_type(arg.expression(), issubclass)?;
         for t in isinstance_type.iter_with_unpacked_unions(self.i_s.db) {
@@ -57,11 +58,16 @@ impl Inference<'_, '_, '_> {
             inference: self,
             add_issue: &|_, _| false,
             exact_only: true,
+            assignment_depth: 0,
         }
         .isinstance_or_issubclass_type(arg.expression(), issubclass)
         .unwrap_or(Type::Never(NeverCause::Other))
     }
 }
+
+// Limits how many unannotated assignments are followed in exact mode, e.g. for `a = b; b = a`.
+const MAX_ASSIGNMENT_DEPTH: u8 = 8;
+const MAX_REDIRECTS: u8 = 16;
 
 struct IsinstanceInference<'db, 'file, 'i_s, 'a> {
     inference: &'a Inference<'db, 'file, 'i_s>,
@@ -70,6 +76,35 @@ struct IsinstanceInference<'db, 'file, 'i_s, 'a> {
     // is Never. A `type[X]` value might be a subclass of X, so it cannot be used to remove types
     // in the negative branch of an isinstance check.
     exact_only: bool,
+    assignment_depth: u8,
+}
+
+fn unannotated_assignment<'db>(
+    db: &'db Database,
+    inf: &Inferred,
+) -> Option<(NodeRef<'db>, Expression<'db>)> {
+    // The saved node of a name that is assigned without an annotation is the right side of that
+    // assignment. Only follow it if it really is the whole right side of a simple assignment.
+    let node_ref = inf.maybe_saved_node_ref(db)?;
+    let index = node_ref.node_index;
+    let tree = &node_ref.file.tree;
+    let assignment = if let Some(atom) = Atom::maybe_by_index(tree, index) {
+        atom.maybe_assignment()?
+    } else if let Some(primary) = Primary::maybe_by_index(tree, index) {
+        primary.maybe_assignment()?
+    } else {
+        Expression::maybe_by_index(tree, index)?.maybe_assignment()?
+    };
+    let (_, annotation, right_side) = assignment.maybe_simple_type_expression_assignment()?;
+    let is_right_side = right_side.index() == index
+        || match right_side.unpack() {
+            ExpressionContent::ExpressionPart(ExpressionPart::Atom(atom)) => atom.index() == index,
+            ExpressionContent::ExpressionPart(ExpressionPart::Primary(primary)) => {
+                primary.index() == index
+            }
+            _ => false,
+        };
+    (annotation.is_none() && is_right_side).then_some((node_ref, right_side))
 }
 
 impl IsinstanceInference<'_, '_, '_, '_> {
@@ -117,12 +152,25 @@ impl IsinstanceInference<'_, '_, '_, '_> {
             }
             _ => {
                 let i_s = self.inference.i_s;
-                if self.exact_only
-                    && let Some(AtomContent::Tuple(tup)) = part.maybe_unpacked_atom()
-                {
-                    return Some(self.exact_tuple_items(tup.iter(), issubclass));
+                if self.exact_only {
+                    if let Some(AtomContent::Tuple(tup)) = part.maybe_unpacked_atom() {
+                        return Some(self.exact_tuple_items(tup.iter(), issubclass));
+                    }
+                    // Calls are not exact, except for `type(None)`. Other calls must not be
+                    // executed by the exact inference.
+                    if matches!(
+                        part,
+                        ExpressionPart::Primary(primary)
+                            if matches!(primary.second(), PrimaryContent::Execution(_))
+                    ) && !self.is_type_of_none(part)
+                    {
+                        return Some(Type::Never(NeverCause::Other));
+                    }
                 }
                 let inf = self.inference.infer_expression_part(part);
+                if self.exact_only && !self.is_single_binding_name(part) {
+                    return Some(Type::Never(NeverCause::Other));
+                }
                 match inf.maybe_saved_specific(i_s.db) {
                     Some(Specific::TypingAny) => {
                         return cannot_use_with("Any");
@@ -150,6 +198,7 @@ impl IsinstanceInference<'_, '_, '_, '_> {
                             .inference(&InferenceState::new(i_s.db, node_ref.file)),
                         add_issue: &|_, kind| (self.add_issue)(part.index(), kind),
                         exact_only: self.exact_only,
+                        assignment_depth: self.assignment_depth,
                     }
                     .isinstance_or_issubclass_type(expr, issubclass)
                 } else if let Some(node_ref) = inf.maybe_saved_node_ref(i_s.db)
@@ -162,8 +211,14 @@ impl IsinstanceInference<'_, '_, '_, '_> {
                         issubclass,
                         from_union,
                     )
-                } else if self.exact_only && !self.is_exact_class_object(&inf, &t) {
-                    Some(Type::Never(NeverCause::Other))
+                } else if self.exact_only
+                    && !self.is_exact_class_object(&inf, &t)
+                    && !self.is_class_factory_assignment(&inf)
+                {
+                    Some(
+                        self.exact_assigned_isinstance_type(&inf, issubclass)
+                            .unwrap_or(Type::Never(NeverCause::Other)),
+                    )
                 } else {
                     self.process_isinstance_type(part, &t, issubclass, from_union)
                 }
@@ -188,6 +243,101 @@ impl IsinstanceInference<'_, '_, '_, '_> {
             }
             _ => false,
         }
+    }
+
+    fn is_single_binding_name(&self, part: ExpressionPart) -> bool {
+        // A name that is bound more than once only has a known value at a point in the flow. The
+        // saved definition of such a name is not necessarily the one that reaches this point.
+        let Some(AtomContent::Name(name)) = part.maybe_unpacked_atom() else {
+            return true;
+        };
+        let db = self.inference.i_s.db;
+        let mut node_ref = NodeRef::new(self.inference.file, name.index());
+        for _ in 0..MAX_REDIRECTS {
+            let point = node_ref.point();
+            match point.kind() {
+                PointKind::Redirect => {
+                    node_ref = NodeRef::from_link(
+                        db,
+                        PointLink::new(point.file_index(), point.node_index()),
+                    );
+                }
+                PointKind::Specific => {
+                    return match point.maybe_specific() {
+                        Some(Specific::FirstNameOfNameDef) => {
+                            point.node_index() == node_ref.node_index
+                        }
+                        Some(Specific::NameOfNameDef) => false,
+                        // Builtins like `tuple` get their inference from a special point
+                        _ => true,
+                    };
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    fn is_type_of_none(&self, part: ExpressionPart) -> bool {
+        let ExpressionPart::Primary(primary) = part else {
+            return false;
+        };
+        let PrimaryOrAtom::Atom(callee) = primary.first() else {
+            return false;
+        };
+        part.as_code() == "type(None)"
+            && self
+                .inference
+                .infer_expression_part(ExpressionPart::Atom(callee))
+                .maybe_saved_specific(self.inference.i_s.db)
+                == Some(Specific::BuiltinsType)
+    }
+
+    fn is_class_factory_assignment(&self, inf: &Inferred) -> bool {
+        // Classes created by `namedtuple(...)` are exact, they cannot be subclassed at runtime.
+        let db = self.inference.i_s.db;
+        let Some((node_ref, expr)) = unannotated_assignment(db, inf) else {
+            return false;
+        };
+        let ExpressionContent::ExpressionPart(ExpressionPart::Primary(primary)) = expr.unpack()
+        else {
+            return false;
+        };
+        let (PrimaryContent::Execution(_), PrimaryOrAtom::Atom(callee)) =
+            (primary.second(), primary.first())
+        else {
+            return false;
+        };
+        let i_s = InferenceState::new(db, node_ref.file);
+        node_ref
+            .file
+            .inference(&i_s)
+            .infer_expression_part(ExpressionPart::Atom(callee))
+            .maybe_saved_specific(db)
+            == Some(Specific::CollectionsNamedTuple)
+    }
+
+    fn exact_assigned_isinstance_type(&self, inf: &Inferred, issubclass: bool) -> Option<Type> {
+        let i_s = self.inference.i_s;
+        if self.assignment_depth >= MAX_ASSIGNMENT_DEPTH {
+            return None;
+        }
+        let (node_ref, expr) = unannotated_assignment(i_s.db, inf)?;
+        if !matches!(
+            expr.unpack(),
+            ExpressionContent::ExpressionPart(ExpressionPart::Atom(_))
+        ) {
+            return None;
+        }
+        let i_s_of_file = InferenceState::new(i_s.db, node_ref.file);
+        let inference = node_ref.file.inference(&i_s_of_file);
+        IsinstanceInference {
+            inference: &inference,
+            add_issue: &|_, _| false,
+            exact_only: true,
+            assignment_depth: self.assignment_depth + 1,
+        }
+        .isinstance_or_issubclass_type(expr, issubclass)
     }
 
     fn exact_tuple_items(&self, items: StarLikeExpressionIterator, issubclass: bool) -> Type {
