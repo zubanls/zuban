@@ -62,7 +62,7 @@ pub fn with_diagnostics_from_cli<T>(
     tracing::info!("Zuban version {}", env!("CARGO_PKG_VERSION"));
     tracing::info!("Checking in {current_dir}");
     let (mut project, diagnostic_config) =
-        project_from_cli(cli, current_dir, typeshed_path, |name| std::env::var(name));
+        project_from_cli(cli, current_dir, typeshed_path, |name| std::env::var(name))?;
     let diagnostics = project.diagnostics();
     Ok(callback(diagnostics?, &diagnostic_config))
 }
@@ -72,13 +72,13 @@ fn project_from_cli(
     current_dir: &str,
     typeshed_path: Option<Arc<NormalizedPath>>,
     lookup_env_var: impl Fn(&str) -> Result<String, VarError>,
-) -> (Project, DiagnosticConfig) {
+) -> anyhow::Result<(Project, DiagnosticConfig)> {
     let (local_fs, options, diagnostic_config) =
-        project_options_from_cli(cli, current_dir, typeshed_path, lookup_env_var);
-    (
+        project_options_from_cli(cli, current_dir, typeshed_path, lookup_env_var)?;
+    Ok((
         Project::new(local_fs, options, RunCause::TypeChecking),
         diagnostic_config,
-    )
+    ))
 }
 
 fn project_options_from_cli(
@@ -86,7 +86,7 @@ fn project_options_from_cli(
     current_dir: &str,
     typeshed_path: Option<Arc<NormalizedPath>>,
     lookup_env_var: impl Fn(&str) -> Result<String, VarError>,
-) -> (Box<dyn VfsHandler>, ProjectOptions, DiagnosticConfig) {
+) -> anyhow::Result<(Box<dyn VfsHandler>, ProjectOptions, DiagnosticConfig)> {
     let local_fs = SimpleLocalFS::without_watcher();
     let current_dir = local_fs.unchecked_abs_path(current_dir);
     let mut found = find_config(
@@ -99,7 +99,7 @@ fn project_options_from_cli(
         },
         |_| (),
     )
-    .unwrap_or_else(|err| panic!("Problem parsing Mypy config: {err}"));
+    .map_err(|err| anyhow::anyhow!("Problem parsing Mypy config: {err}"))?;
     let mut options = found.project_options;
     if let Some(typeshed_path) = typeshed_path {
         options.settings.typeshed_path = Some(typeshed_path);
@@ -147,7 +147,7 @@ fn project_options_from_cli(
             .expect("Need a valid glob path as a files argument");
     }
 
-    (Box::new(local_fs), options, found.diagnostic_config)
+    Ok((Box::new(local_fs), options, found.diagnostic_config))
 }
 
 #[cfg(test)]
@@ -168,7 +168,7 @@ mod tests {
             directory,
             Some(test_utils::typeshed_path()),
             lookup_env_var,
-        );
+        )?;
         let diagnostics = project.diagnostics();
         let mut diagnostics = diagnostics?
             .issues
@@ -205,6 +205,7 @@ mod tests {
             None,
             |_| Err(VarError::NotPresent),
         )
+        .unwrap()
         .1
     }
 
@@ -241,6 +242,55 @@ mod tests {
         test_dir.remove_file("pyproject.toml");
 
         assert_eq!(d(), vec![NOT_CALLABLE.to_string()]);
+    }
+
+    #[test]
+    fn test_toml_1_1_syntax_in_pyproject() {
+        logging_config::setup_logging_for_tests();
+        let test_dir = test_utils::write_files_from_fixture(
+            r#"
+            [file pyproject.toml]
+            [tool.zuban]
+            disable_error_code = ["\x61ssignment"]
+
+            [tool.example]
+            table = {
+                key = "value",
+            }
+            trailing = { x = 1, }
+            escape = "\e[0m"
+            time = 07:32
+
+            [file m.py]
+            x: int = ""
+            "#,
+            false,
+        );
+        assert_eq!(
+            diagnostics(Cli::parse_from([""]), test_dir.path()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn test_invalid_pyproject_toml_is_an_error() {
+        logging_config::setup_logging_for_tests();
+        let test_dir = test_utils::write_files_from_fixture(
+            r#"
+            [file pyproject.toml]
+            [tool.zuban]
+            strict = = true
+
+            [file m.py]
+            x: int = 1
+            "#,
+            false,
+        );
+        let err = expect_diagnostics_error(Cli::parse_from([""]), test_dir.path());
+        assert!(
+            err.starts_with("Problem parsing Mypy config: TOML parse error"),
+            "{err}"
+        );
     }
 
     #[test]
