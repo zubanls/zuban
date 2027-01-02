@@ -1245,6 +1245,114 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
         had_error
     }
 
+    fn check_partials_and_return_is_done(
+        &self,
+        original: &Inferred,
+        from: NodeRef,
+        first_index: NodeIndex,
+        value: &Inferred,
+        assign_kind: AssignKind,
+        narrow: impl Fn(PointLink, &Type),
+    ) -> bool {
+        let i_s = self.i_s;
+        if let Some(saved_node_ref) = original.maybe_saved_node_ref(i_s.db) {
+            let point = saved_node_ref.point();
+            let maybe_overwrite_partial = |class_node_ref| {
+                let mut partial_flags = point.partial_flags();
+                if partial_flags.finished {
+                    return false;
+                }
+                let t = value.as_cow_type(i_s);
+                if t.maybe_class(i_s.db)
+                    .is_some_and(|c| c.node_ref == class_node_ref)
+                {
+                    let mut t = t.into_owned();
+                    if t.has_any_with_unknown_type_params(i_s.db) {
+                        saved_node_ref.finish_partial_with_annotation_needed(i_s.db)
+                    } else {
+                        if partial_flags.nullable && !i_s.db.project.strict_optional_partials() {
+                            t.make_optional();
+                            narrow(PointLink::new(self.file.file_index, first_index), &t);
+                        }
+                        saved_node_ref.insert_type(t)
+                    }
+                    return true;
+                }
+                if t.is_any() {
+                    partial_flags.finished = true;
+                    // There should never be an error, because we assigned Any.
+                    partial_flags.reported_error = true;
+                    saved_node_ref.set_point(point.set_partial_flags(partial_flags));
+                    return true;
+                }
+                false
+            };
+            let is_done = match point.maybe_specific() {
+                Some(Specific::PartialNone) => {
+                    if let Some(p) = value.maybe_new_nullable_partial_point(i_s, |t| {
+                        self.set_defaultdict_type(saved_node_ref, t)
+                    }) {
+                        saved_node_ref.set_point(p);
+                        return true;
+                    }
+                    let value_t = value.as_cow_type(i_s);
+                    if !matches!(value_t.as_ref(), Type::None) {
+                        if point.partial_flags().finished {
+                            // For --local-partial-types an error was already added
+                            if !self.flags().local_partial_types {
+                                self.check_assignment_type(
+                                    value,
+                                    &Type::None,
+                                    from,
+                                    None,
+                                    assign_kind,
+                                );
+                            }
+                            return true;
+                        }
+                        let new_declaration = value_t
+                            .avoid_implicit_literal_cow(i_s.db)
+                            .simplified_union(i_s, &Type::None);
+                        narrow(
+                            PointLink::new(self.file.file_index, first_index),
+                            &new_declaration,
+                        );
+                        saved_node_ref.insert_type(new_declaration);
+                    }
+                    true
+                }
+                Some(Specific::PartialList) => {
+                    maybe_overwrite_partial(i_s.db.python_state.list_node_ref())
+                }
+                Some(Specific::PartialDict) => {
+                    maybe_overwrite_partial(i_s.db.python_state.dict_node_ref())
+                }
+                Some(Specific::PartialSet) => {
+                    maybe_overwrite_partial(i_s.db.python_state.set_node_ref())
+                }
+                _ => false,
+            };
+            is_done
+        } else {
+            false
+        }
+    }
+
+    fn set_defaultdict_type(&self, name_node_ref: NodeRef, t: Type) {
+        // It feels very weird that we're saving on the index before the defaultdict
+        // definition, but it seems to be fine since this should either be a `,` for tuple
+        // assignments or a `.` for self assignments or a star_targets / single_target / walrus
+        // that is not used.
+        let save_to = name_node_ref.add_to_node_index(NAME_DEF_TO_DEFAULTDICT_DIFF);
+        debug!("Set defaultdict type to {}", t.format_short(self.i_s.db));
+        debug_assert!(
+            !save_to.point().calculated()
+                || save_to.point().maybe_calculated_and_specific() == Some(Specific::PartialNone),
+            "{save_to:?}"
+        );
+        save_to.insert_type(t)
+    }
+
     fn assign_to_name_def_or_self_name_def<'x>(
         &self,
         name_def: NameDef,
@@ -1301,103 +1409,16 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
                     narrow(first_name_link, &declaration_t)
                 }
             };
-        let set_defaultdict_type = |name_node_ref: NodeRef, t: Type| {
-            // It feels very weird that we're saving on the index before the defaultdict
-            // definition, but it seems to be fine since this should either be a `,` for tuple
-            // assignments or a `.` for self assignments or a star_targets / single_target / walrus
-            // that is not used.
-            let save_to = name_node_ref.add_to_node_index(NAME_DEF_TO_DEFAULTDICT_DIFF);
-            debug!("Set defaultdict type to {}", t.format_short(i_s.db));
-            debug_assert!(
-                !save_to.point().calculated()
-                    || save_to.point().maybe_calculated_and_specific()
-                        == Some(Specific::PartialNone),
-                "{save_to:?}"
-            );
-            save_to.insert_type(t)
-        };
         let check_assign_including_partials = |first_index, original: &Inferred, base_class| {
-            if let Some(saved_node_ref) = original.maybe_saved_node_ref(i_s.db) {
-                let point = saved_node_ref.point();
-                let maybe_overwrite_partial = |class_node_ref| {
-                    let mut partial_flags = point.partial_flags();
-                    if partial_flags.finished {
-                        return false;
-                    }
-                    let t = value.as_cow_type(i_s);
-                    if t.maybe_class(i_s.db)
-                        .is_some_and(|c| c.node_ref == class_node_ref)
-                    {
-                        let mut t = t.into_owned();
-                        if t.has_any_with_unknown_type_params(i_s.db) {
-                            saved_node_ref.finish_partial_with_annotation_needed(i_s.db)
-                        } else {
-                            if partial_flags.nullable && !i_s.db.project.strict_optional_partials()
-                            {
-                                t.make_optional();
-                                narrow(PointLink::new(self.file.file_index, first_index), &t);
-                            }
-                            saved_node_ref.insert_type(t)
-                        }
-                        return true;
-                    }
-                    if t.is_any() {
-                        partial_flags.finished = true;
-                        // There should never be an error, because we assigned Any.
-                        partial_flags.reported_error = true;
-                        saved_node_ref.set_point(point.set_partial_flags(partial_flags));
-                        return true;
-                    }
-                    false
-                };
-                let is_done = match point.maybe_specific() {
-                    Some(Specific::PartialNone) => {
-                        if let Some(p) = value.maybe_new_nullable_partial_point(i_s, |t| {
-                            set_defaultdict_type(saved_node_ref, t)
-                        }) {
-                            saved_node_ref.set_point(p);
-                            return;
-                        }
-                        let value_t = value.as_cow_type(i_s);
-                        if !matches!(value_t.as_ref(), Type::None) {
-                            if point.partial_flags().finished {
-                                // For --local-partial-types an error was already added
-                                if !self.flags().local_partial_types {
-                                    self.check_assignment_type(
-                                        value,
-                                        &Type::None,
-                                        from,
-                                        None,
-                                        assign_kind,
-                                    );
-                                }
-                                return;
-                            }
-                            let new_declaration = value_t
-                                .avoid_implicit_literal_cow(i_s.db)
-                                .simplified_union(i_s, &Type::None);
-                            narrow(
-                                PointLink::new(self.file.file_index, first_index),
-                                &new_declaration,
-                            );
-                            saved_node_ref.insert_type(new_declaration);
-                        }
-                        return;
-                    }
-                    Some(Specific::PartialList) => {
-                        maybe_overwrite_partial(i_s.db.python_state.list_node_ref())
-                    }
-                    Some(Specific::PartialDict) => {
-                        maybe_overwrite_partial(i_s.db.python_state.dict_node_ref())
-                    }
-                    Some(Specific::PartialSet) => {
-                        maybe_overwrite_partial(i_s.db.python_state.set_node_ref())
-                    }
-                    _ => false,
-                };
-                if is_done {
-                    return;
-                }
+            if self.check_partials_and_return_is_done(
+                original,
+                from,
+                first_index,
+                value,
+                assign_kind,
+                &narrow,
+            ) {
+                return;
             }
             check_assign_to_known_definition(
                 PointLink::new(self.file.file_index, first_index),
@@ -1577,7 +1598,7 @@ impl<'db, 'file> Inference<'db, 'file, '_> {
             };
             if assign_kind.is_normal_assignment() {
                 if let Some(partial) = new_declaration_value.maybe_new_partial(i_s, |t| {
-                    set_defaultdict_type(NodeRef::new(self.file, name_def.index()), t)
+                    self.set_defaultdict_type(NodeRef::new(self.file, name_def.index()), t)
                 }) {
                     let name_def_index = name_def.index();
                     FLOW_ANALYSIS.with(|fa| {
