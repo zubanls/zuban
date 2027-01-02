@@ -2233,3 +2233,6 @@ testOverloadInferringArgumentsUsingContext2-skip
 testUnionTwoPassInference-skip
 testWeirdRecursiveInferenceForProtocols-skip
 testPartiallyInitializedToNoneAndThenToIncompleteType-skip
+# The negative branch of isinstance with a Type[A] value keeps A, the mypy test data still expects it to be unreachable
+check-isinstance:testIsInstanceWithBoundedType
+check-isinstance:testIsInstanceWithTypeObject

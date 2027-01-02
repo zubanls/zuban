@@ -1375,6 +1375,12 @@ impl<'db> DictStarred<'db> {
 }
 
 impl<'db> Expression<'db> {
+    pub fn maybe_assignment(&self) -> Option<Assignment<'db>> {
+        self.node
+            .parent_until(&[Nonterminal(assignment)])
+            .map(Assignment::new)
+    }
+
     pub fn unpack(self) -> ExpressionContent<'db> {
         let node = self.node.nth_child(0);
         if node.is_type(Nonterminal(lambda)) {
@@ -3615,6 +3621,12 @@ impl<'db> PrimaryTarget<'db> {
 }
 
 impl<'db> Primary<'db> {
+    pub fn maybe_assignment(&self) -> Option<Assignment<'db>> {
+        self.node
+            .parent_until(&[Nonterminal(assignment)])
+            .map(Assignment::new)
+    }
+
     pub fn first(&self) -> PrimaryOrAtom<'db> {
         let first = self.node.nth_child(0);
         if first.is_type(Nonterminal(atom)) {
@@ -4884,6 +4896,12 @@ impl<'db> UnpackedNumber<'db> {
 }
 
 impl<'db> Atom<'db> {
+    pub fn maybe_assignment(&self) -> Option<Assignment<'db>> {
+        self.node
+            .parent_until(&[Nonterminal(assignment)])
+            .map(Assignment::new)
+    }
+
     #[inline]
     pub fn unpack(&self) -> AtomContent<'db> {
         let mut iter = self.node.iter_children();

@@ -4340,7 +4340,7 @@ impl<'file> Inference<'_, 'file, '_> {
         let Argument::Positional(type_arg) = iterator.next()? else {
             return None;
         };
-        let mut isinstance_type = self.check_isinstance_or_issubclass_type(type_arg, issubclass)?;
+        let isinstance_type = self.check_isinstance_or_issubclass_type(type_arg, issubclass)?;
         if iterator.next().is_some() {
             return None;
         }
@@ -4354,16 +4354,33 @@ impl<'file> Inference<'_, 'file, '_> {
                 parent_unions: vec![],
             });
         }
-        if issubclass && !matches!(isinstance_type, Type::Never(_)) {
-            isinstance_type = Type::Type(Arc::new(isinstance_type))
-        }
+        let exact_isinstance_type = self.exact_isinstance_or_issubclass_type(type_arg, issubclass);
+        let to_narrowing_type = |t: Type| {
+            if issubclass && !matches!(t, Type::Never(_)) {
+                Type::Type(Arc::new(t))
+            } else {
+                t
+            }
+        };
+        let isinstance_type = to_narrowing_type(isinstance_type);
 
-        let (truthy, falsey) = split_and_intersect(
-            self.i_s,
-            &input.inf.as_cow_type(self.i_s),
-            &isinstance_type,
-            |issue| self.flags().warn_unreachable && self.add_issue(args.index(), issue),
-        );
+        let input_type = input.inf.as_cow_type(self.i_s);
+        let (truthy, _) = split_and_intersect(self.i_s, &input_type, &isinstance_type, |issue| {
+            self.flags().warn_unreachable && self.add_issue(args.index(), issue)
+        });
+        // Only exact class objects can remove types for the negative branch. If the class is a
+        // `type[X]` value, it might be a subclass of X and instances of X can still fail the check.
+        let falsey = if exact_isinstance_type.is_never() {
+            input_type.into_owned()
+        } else {
+            split_and_intersect(
+                self.i_s,
+                &input_type,
+                &to_narrowing_type(exact_isinstance_type),
+                |_| false,
+            )
+            .1
+        };
         Some(if let Some(key) = input.key {
             FramesWithParentUnions {
                 truthy: Frame::from_type(key.clone(), truthy),

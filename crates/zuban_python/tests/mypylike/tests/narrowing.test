@@ -1804,6 +1804,106 @@ def f(value: Any):
     if isinstance(value, y):
         reveal_type(x)  # N: Revealed type is "tuple[type[tuple[Any, ...]] | type[set], ...]"
 
+[case isinstance_negative_with_type_of_class_does_not_remove_type]
+from typing import assert_type
+
+def f(cls: type[int], x: int | str) -> None:
+    if not isinstance(x, cls):
+        assert_type(x, int | str)
+    else:
+        assert_type(x, int)
+
+def g(cls: type[int], x: int | str) -> None:
+    if isinstance(x, cls):
+        reveal_type(x)  # N: Revealed type is "int"
+    else:
+        reveal_type(x)  # N: Revealed type is "int | str"
+
+def h(cls: type[int], x: int | str) -> None:
+    assert not isinstance(x, cls)
+    reveal_type(x)  # N: Revealed type is "int | str"
+
+def i(cls: type[int], x: type[int] | type[str]) -> None:
+    if not issubclass(x, cls):
+        reveal_type(x)  # N: Revealed type is "type[int] | type[str]"
+
+[case isinstance_negative_with_type_of_class_in_elif_chain]
+class A: ...
+
+def f(a: type[A], x: int | A) -> None:
+    if isinstance(x, a):
+        reveal_type(x)  # N: Revealed type is "__main__.A"
+    elif isinstance(x, int):
+        reveal_type(x)  # N: Revealed type is "int"
+    else:
+        reveal_type(x)  # N: Revealed type is "__main__.A"
+
+[case isinstance_negative_with_exact_class_objects_still_narrows]
+from typing import TypeAlias, final
+import m
+
+class Base: ...
+@final
+class F: ...
+IntAlias = int
+ExplicitAlias: TypeAlias = int
+
+def f(cls: type[F], x: F | str, y: Base | str, z: int | str | bytes) -> None:
+    if not isinstance(x, cls):
+        reveal_type(x)  # N: Revealed type is "str"
+    if not isinstance(y, Base):
+        reveal_type(y)  # N: Revealed type is "str"
+    if not isinstance(y, m.Sub):
+        reveal_type(y)  # N: Revealed type is "__main__.Base | str"
+    if not isinstance(z, IntAlias):
+        reveal_type(z)  # N: Revealed type is "str | bytes"
+    if not isinstance(z, ExplicitAlias):
+        reveal_type(z)  # N: Revealed type is "str | bytes"
+
+[file m.py]
+class Sub: ...
+
+[case isinstance_negative_with_tuple_containing_type_of_class]
+def f(cls: type[int], x: int | str | bytes) -> None:
+    if not isinstance(x, (str, cls)):
+        reveal_type(x)  # N: Revealed type is "int | bytes"
+    if not isinstance(x, int | cls):
+        reveal_type(x)  # N: Revealed type is "str | bytes"
+
+[case isinstance_negative_with_tuple_variable_of_classes]
+integer_types = (int, str)
+
+def f(x: int | str | bytes) -> None:
+    if not isinstance(x, integer_types):
+        reveal_type(x)  # N: Revealed type is "bytes"
+
+[case isinstance_negative_with_name_rebound_to_type_of_class]
+def f(cls: type[int], x: int | str, c: bool) -> None:
+    v = int
+    if c:
+        v = cls
+    if not isinstance(x, v):
+        reveal_type(x)  # N: Revealed type is "int | str"
+
+[case isinstance_negative_with_name_rebound_in_loop]
+def f(cls: type[int], x: int | str) -> None:
+    v = int
+    for _ in range(2):
+        if not isinstance(x, v):
+            reveal_type(x)  # N: Revealed type is "int | str"
+        v = cls
+
+[case isinstance_negative_with_namedtuple_class]
+from collections import namedtuple
+
+FieldInfo = namedtuple("FieldInfo", ("name", "index"))
+
+class Variable: ...
+
+def f(x: Variable | FieldInfo) -> None:
+    if not isinstance(x, FieldInfo):
+        reveal_type(x)  # N: Revealed type is "__main__.Variable"
+
 [case narrowing_with_simple_type_var_fallback]
 from typing import overload, Protocol
 
