@@ -1,11 +1,14 @@
 use std::sync::Arc;
 
-use parsa_python_cst::{Expression, ExpressionContent, ExpressionPart, NamedExpression, NodeIndex};
+use parsa_python_cst::{
+    AtomContent, Expression, ExpressionContent, ExpressionPart, NamedExpression, NodeIndex,
+    StarLikeExpression, StarLikeExpressionIterator,
+};
 
 use crate::{
     database::ClassKind,
     prelude::*,
-    type_::{ClassGenerics, TupleUnpack},
+    type_::{ClassGenerics, NeverCause, TupleUnpack},
     utils::join_with_commas,
 };
 
@@ -20,6 +23,7 @@ impl Inference<'_, '_, '_> {
         let isinstance_type = IsinstanceInference {
             inference: self,
             add_issue: &|index, kind| self.add_issue(index, kind),
+            exact_only: false,
         }
         .isinstance_or_issubclass_type(arg.expression(), issubclass)?;
         for t in isinstance_type.iter_with_unpacked_unions(self.i_s.db) {
@@ -43,11 +47,29 @@ impl Inference<'_, '_, '_> {
         }
         Some(isinstance_type)
     }
+
+    pub fn exact_isinstance_or_issubclass_type(
+        &self,
+        arg: NamedExpression,
+        issubclass: bool,
+    ) -> Type {
+        IsinstanceInference {
+            inference: self,
+            add_issue: &|_, _| false,
+            exact_only: true,
+        }
+        .isinstance_or_issubclass_type(arg.expression(), issubclass)
+        .unwrap_or(Type::Never(NeverCause::Other))
+    }
 }
 
 struct IsinstanceInference<'db, 'file, 'i_s, 'a> {
     inference: &'a Inference<'db, 'file, 'i_s>,
     add_issue: &'a dyn Fn(NodeIndex, IssueKind) -> bool,
+    // In exact mode only class objects that are known to be exact are returned, everything else
+    // is Never. A `type[X]` value might be a subclass of X, so it cannot be used to remove types
+    // in the negative branch of an isinstance check.
+    exact_only: bool,
 }
 
 impl IsinstanceInference<'_, '_, '_, '_> {
@@ -95,6 +117,11 @@ impl IsinstanceInference<'_, '_, '_, '_> {
             }
             _ => {
                 let i_s = self.inference.i_s;
+                if self.exact_only
+                    && let Some(AtomContent::Tuple(tup)) = part.maybe_unpacked_atom()
+                {
+                    return Some(self.exact_tuple_items(tup.iter(), issubclass));
+                }
                 let inf = self.inference.infer_expression_part(part);
                 match inf.maybe_saved_specific(i_s.db) {
                     Some(Specific::TypingAny) => {
@@ -122,6 +149,7 @@ impl IsinstanceInference<'_, '_, '_, '_> {
                             .file
                             .inference(&InferenceState::new(i_s.db, node_ref.file)),
                         add_issue: &|_, kind| (self.add_issue)(part.index(), kind),
+                        exact_only: self.exact_only,
                     }
                     .isinstance_or_issubclass_type(expr, issubclass)
                 } else if let Some(node_ref) = inf.maybe_saved_node_ref(i_s.db)
@@ -134,11 +162,49 @@ impl IsinstanceInference<'_, '_, '_, '_> {
                         issubclass,
                         from_union,
                     )
+                } else if self.exact_only && !self.is_exact_class_object(&inf, &t) {
+                    Some(Type::Never(NeverCause::Other))
                 } else {
                     self.process_isinstance_type(part, &t, issubclass, from_union)
                 }
             }
         }
+    }
+
+    fn is_exact_class_object(&self, inf: &Inferred, t: &Type) -> bool {
+        let db = self.inference.i_s.db;
+        match t {
+            Type::None => true,
+            Type::Type(inner) => {
+                inf.maybe_saved_node_ref(db)
+                    .is_some_and(|node_ref| node_ref.maybe_class().is_some())
+                    || inf.maybe_saved_specific(db) == Some(Specific::TypingTuple)
+                    || match inner.as_ref() {
+                        // NoneType is final, so `type(None)` is exact as well.
+                        Type::None => true,
+                        Type::Class(cls) => cls.class(db).use_cached_class_infos(db).is_final,
+                        _ => false,
+                    }
+            }
+            _ => false,
+        }
+    }
+
+    fn exact_tuple_items(&self, items: StarLikeExpressionIterator, issubclass: bool) -> Type {
+        let ts: Vec<Type> = items
+            .map(|item| match item {
+                StarLikeExpression::NamedExpression(named_expr) => {
+                    match named_expr.expression().unpack() {
+                        ExpressionContent::ExpressionPart(part) => self
+                            .isinstance_or_issubclass_type_for_expr_part(part, issubclass, true)
+                            .unwrap_or(Type::Never(NeverCause::Other)),
+                        _ => Type::Never(NeverCause::Other),
+                    }
+                }
+                _ => Type::Never(NeverCause::Other),
+            })
+            .collect();
+        Type::simplified_union_from_iterators(self.inference.i_s, ts.iter())
     }
 
     fn process_isinstance_type(
